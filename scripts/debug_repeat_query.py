@@ -36,6 +36,7 @@ async def run(query: str, times: int) -> None:
         print(f"  search_query = {state.get('search_query')}")
         print(f"  검색 = {retrieved}")
         print(f"  인용 = {cited}")
+        print(f"  분류 = {answer.disposal_category if answer else None}")
 
 
 if __name__ == "__main__":
