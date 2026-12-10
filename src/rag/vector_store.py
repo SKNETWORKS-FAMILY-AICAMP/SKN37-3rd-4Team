@@ -6,11 +6,14 @@ from pathlib import Path
 
 import chromadb
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import AsyncOpenAI, OpenAI
 
 from configs.settings import settings
 
 load_dotenv(override=False)
+
+_EMBEDDING_CACHE_MAXSIZE = 256
+_embedding_cache: dict[tuple[str, str], list[float]] = {}
 
 
 def _resolve_openai_api_key() -> str:
@@ -27,19 +30,65 @@ def get_openai_client() -> OpenAI:
     return OpenAI(api_key=_resolve_openai_api_key())
 
 
-def embed_query_text(text: str) -> list[float]:
-    client = get_openai_client()
+@lru_cache(maxsize=1)
+def get_async_openai_client() -> AsyncOpenAI:
+    return AsyncOpenAI(api_key=_resolve_openai_api_key())
+
+
+def _cache_set_embedding(key: tuple[str, str], vec: list[float]) -> None:
+    if len(_embedding_cache) >= _EMBEDDING_CACHE_MAXSIZE:
+        oldest_key = next(iter(_embedding_cache))
+        _embedding_cache.pop(oldest_key, None)
+    _embedding_cache[key] = vec
+
+
+def _prepare_embedding_batch(texts: list[str], embedding_model: str) -> tuple[list[str], list[str]]:
+    normalized = [str(t or "") for t in texts]
+    missing: list[str] = []
+    seen_missing: set[str] = set()
+    for txt in normalized:
+        cache_key = (embedding_model, txt)
+        if cache_key not in _embedding_cache and txt not in seen_missing:
+            missing.append(txt)
+            seen_missing.add(txt)
+    return normalized, missing
+
+
+def embed_query_texts(texts: list[str]) -> list[list[float]]:
+    if not texts:
+        return []
     embedding_model = getattr(settings, "embedding_model", "text-embedding-3-small")
-    resp = client.embeddings.create(model=embedding_model, input=[text])
-    return resp.data[0].embedding
+    normalized, missing = _prepare_embedding_batch(texts, embedding_model)
+    if missing:
+        client = get_openai_client()
+        resp = client.embeddings.create(model=embedding_model, input=missing)
+        for txt, item in zip(missing, resp.data):
+            _cache_set_embedding((embedding_model, txt), item.embedding)
+    return [_embedding_cache[(embedding_model, txt)] for txt in normalized]
 
 
-def get_chroma_collection():
-    persist_dir = Path(getattr(settings, "chroma_persist_dir", "./data/chroma_db"))
+async def aembed_query_texts(texts: list[str]) -> list[list[float]]:
+    if not texts:
+        return []
+    embedding_model = getattr(settings, "embedding_model", "text-embedding-3-small")
+    normalized, missing = _prepare_embedding_batch(texts, embedding_model)
+    if missing:
+        client = get_async_openai_client()
+        resp = await client.embeddings.create(model=embedding_model, input=missing)
+        for txt, item in zip(missing, resp.data):
+            _cache_set_embedding((embedding_model, txt), item.embedding)
+    return [_embedding_cache[(embedding_model, txt)] for txt in normalized]
+
+
+def embed_query_text(text: str) -> list[float]:
+    return embed_query_texts([text])[0]
+
+
+@lru_cache(maxsize=4)
+def _get_cached_chroma_collection(persist_dir_str: str, collection_name: str):
+    persist_dir = Path(persist_dir_str)
     persist_dir.mkdir(parents=True, exist_ok=True)
     client = chromadb.PersistentClient(path=str(persist_dir))
-    collection_name = getattr(settings, "chroma_collection_name", "recycling_rag")
-
     try:
         return client.get_collection(name=collection_name)
     except Exception:
@@ -47,3 +96,14 @@ def get_chroma_collection():
             name=collection_name,
             metadata={"hnsw:space": "cosine"},
         )
+
+
+def get_chroma_collection():
+    persist_dir = str(Path(getattr(settings, "chroma_persist_dir", "./data/chroma_db")))
+    collection_name = getattr(settings, "chroma_collection_name", "recycling_rag")
+    return _get_cached_chroma_collection(persist_dir, collection_name)
+
+
+def clear_vector_store_cache() -> None:
+    _embedding_cache.clear()
+    _get_cached_chroma_collection.cache_clear()

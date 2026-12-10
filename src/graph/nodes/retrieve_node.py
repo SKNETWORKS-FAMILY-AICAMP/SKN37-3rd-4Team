@@ -1,9 +1,19 @@
 from __future__ import annotations
 
+import inspect
+
 from configs.settings import settings
 from src.graph.state import AgentState
 from src.rag.retriever import retrieve_guidelines
+from src.rag.vector_store import aembed_query_texts
 from src.schemas.retrieval import RetrievedChunk
+
+
+def _supports_precomputed_embedding() -> bool:
+    try:
+        return "precomputed_embedding" in inspect.signature(retrieve_guidelines).parameters
+    except (TypeError, ValueError):
+        return False
 
 
 def _call_retrieve(
@@ -12,15 +22,19 @@ def _call_retrieve(
     facility: str,
     top_k: int,
     is_retry: bool,
+    precomputed_embedding: list[float] | None = None,
 ) -> list[RetrievedChunk]:
+    kwargs: dict = {
+        "query_text": query_text,
+        "region": region,
+        "facility": facility,
+        "top_k": top_k,
+        "is_retry": is_retry,
+    }
+    if precomputed_embedding is not None:
+        kwargs["precomputed_embedding"] = precomputed_embedding
     try:
-        return retrieve_guidelines(
-            query_text=query_text,
-            region=region,
-            facility=facility,
-            top_k=top_k,
-            is_retry=is_retry,
-        )
+        return retrieve_guidelines(**kwargs)
     except TypeError:
         return retrieve_guidelines(
             query_text=query_text,
@@ -54,9 +68,20 @@ async def retrieve_docs_node(state: AgentState) -> dict:
     is_retry = state.get("retry_count", 0) > 0
     top_k = int(getattr(settings, "top_k_docs", 5))
 
-    chunks = _call_retrieve(search_query, region, facility, top_k, is_retry)
-    if raw_query and raw_query != search_query:
-        raw_chunks = _call_retrieve(raw_query, region, facility, top_k, is_retry)
+    has_dual_query = bool(raw_query and raw_query != search_query)
+    search_emb: list[float] | None = None
+    raw_emb: list[float] | None = None
+
+    if _supports_precomputed_embedding():
+        batch_queries = [search_query, raw_query] if has_dual_query else [search_query]
+        embeddings = await aembed_query_texts(batch_queries)
+        search_emb = embeddings[0]
+        if has_dual_query and len(embeddings) > 1:
+            raw_emb = embeddings[1]
+
+    chunks = _call_retrieve(search_query, region, facility, top_k, is_retry, search_emb)
+    if has_dual_query:
+        raw_chunks = _call_retrieve(raw_query, region, facility, top_k, is_retry, raw_emb)
         chunks = _merge_retrieved_chunks(chunks, raw_chunks, top_k)
 
     return {"retrieved_chunks": chunks}

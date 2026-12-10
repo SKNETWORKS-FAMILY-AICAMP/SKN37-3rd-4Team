@@ -45,7 +45,9 @@ _STOPWORD_TOKENS = {
 _COMPLEX_QUERY_CUES = (
     "또는",
     "나누",
-    "분리",
+    "분리해서",
+    "분리해야",
+    "분리해",
     "이랑",
     "하고",
     "및",
@@ -58,6 +60,34 @@ _COMPLEX_QUERY_CUES = (
     "횟집",
     "카페",
     "가격",
+)
+
+_MATERIAL_CODE_RE = re.compile(
+    r"(?<![A-Za-z0-9])(HDPE|LDPE|OTHER|PET|PP|PS)(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_SCHEDULE_WASTE_CATEGORIES = (
+    "음식물쓰레기",
+    "음식물",
+    "재활용품",
+    "재활용",
+    "일반쓰레기",
+    "생활쓰레기",
+    "종량제봉투",
+    "대형폐기물",
+)
+_SIMPLE_DISPOSAL_CUES = (
+    "어디에",
+    "어떻게",
+    "버리나요",
+    "버려요",
+    "버려",
+    "버리는법",
+    "버리는 법",
+    "분리수거",
+    "분리배출",
+    "배출방법",
+    "배출 방법",
 )
 
 
@@ -75,17 +105,65 @@ def _extract_content_tokens(query: str) -> list[str]:
 
 
 def _quick_heuristic_parse(state: AgentState) -> ParsedQuery | None:
-    """단순 단일 품목 질의일 때만 LLM 호출 없이 빠르게 ParsedQuery를 구성"""
+    """단순 단일 품목·재질 마크·지역 배출요일 질의일 때 LLM 호출 없이 빠르게 ParsedQuery를 구성"""
     query = (state.get("user_query") or "").strip()
     if not query or len(query) > 45:
         return None
 
+    user_region = (state.get("user_region") or "").strip()
+    user_facility = (state.get("user_facility") or "").strip()
+
+    # 지역 배출 요일/시간 단일 질의에서는 "요일이랑 시간"을 복수 품목으로 오해하지 않도록 정규화
+    is_schedule_query = bool(
+        user_region
+        and any(k in query for k in ("요일", "시간", "배출일", "언제"))
+        and any(w in query for w in _SCHEDULE_WASTE_CATEGORIES)
+    )
+    cue_check_text = (
+        re.sub(r"요일\s*(?:이랑|과|및)\s*시간|시간\s*(?:이랑|과|및)\s*요일", "요일 시간", query)
+        if is_schedule_query
+        else query
+    )
+
     # 복수 품목·조건·수식어·가격 복합 질의는 LLM 파서로 전달
-    if any(cue in query for cue in _COMPLEX_QUERY_CUES) or re.search(r"[가-힣0-9]랑\s", query):
+    if any(cue in cue_check_text for cue in _COMPLEX_QUERY_CUES) or re.search(
+        r"[가-힣0-9]랑\s", cue_check_text
+    ):
         return None
 
-    if any(tok in query for tok in ("어디에", "어떻게", "버리나요", "버려요", "버려")):
-        tokens = _extract_content_tokens(query)
+    tokens = _extract_content_tokens(cue_check_text)
+
+    mat_match = _MATERIAL_CODE_RE.search(query)
+    if mat_match and any(k in query for k in ("표시", "마크", "기호", "재질", "뭐야", "버려")):
+        mat_code = mat_match.group(1).upper()
+        has_mark_cue = any(k in query for k in ("표시", "마크", "기호"))
+        item_label = f"{mat_code} 마크" if has_mark_cue else mat_code
+        kws = [mat_code, *[t for t in tokens if t.upper() != mat_code]]
+        return ParsedQuery(
+            item=item_label,
+            material=mat_code,
+            condition="",
+            search_keywords=kws[:8],
+            region=user_region,
+            facility=user_facility,
+        )
+
+    if is_schedule_query:
+        matched_cat = next((w for w in _SCHEDULE_WASTE_CATEGORIES if w in query), "생활쓰레기")
+        kws = [matched_cat, "배출", "요일", "시간"]
+        for tok in tokens:
+            if tok not in kws and tok not in user_region:
+                kws.append(tok)
+        return ParsedQuery(
+            item=matched_cat,
+            material="",
+            condition="",
+            search_keywords=kws[:8],
+            region=user_region,
+            facility=user_facility,
+        )
+
+    if any(tok in query for tok in _SIMPLE_DISPOSAL_CUES):
         if not tokens:
             return None
         return ParsedQuery(
@@ -93,8 +171,8 @@ def _quick_heuristic_parse(state: AgentState) -> ParsedQuery | None:
             material="",
             condition="",
             search_keywords=tokens[:8],
-            region=state.get("user_region") or "",
-            facility=state.get("user_facility") or "",
+            region=user_region,
+            facility=user_facility,
         )
     return None
 
@@ -165,10 +243,11 @@ async def parse_query_node(state: AgentState) -> dict:
         getattr(parsed, "condition", "") or "",
         *(getattr(parsed, "search_keywords", None) or []),
     ]
+    _search_noise_terms = {"기타", "일반", "없음", "미상", "불명"}
     ordered_terms: list[str] = []
     for term in raw_terms:
         cleaned = str(term).strip()
-        if cleaned and cleaned not in ordered_terms:
+        if cleaned and cleaned not in _search_noise_terms and cleaned not in ordered_terms:
             ordered_terms.append(cleaned)
 
     # 파싱 과정에서 핵심 단어가 빠지지 않도록 원문 핵심 명사 보강
