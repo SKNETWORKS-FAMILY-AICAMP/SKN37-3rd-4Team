@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import weakref
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -9,10 +11,23 @@ from openai import AsyncOpenAI
 
 from configs.settings import settings
 
+_ASYNC_CLIENTS_BY_LOOP: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[str, AsyncOpenAI]
+] = weakref.WeakKeyDictionary()
 
-@lru_cache(maxsize=1)
-def get_async_openai_client() -> AsyncOpenAI:
-    return AsyncOpenAI(api_key=settings.openai_api_key)
+
+def get_async_openai_client(api_key: str | None = None) -> AsyncOpenAI:
+    key = api_key if api_key is not None else settings.openai_api_key
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return AsyncOpenAI(api_key=key)
+    bucket = _ASYNC_CLIENTS_BY_LOOP.setdefault(loop, {})
+    client = bucket.get(key)
+    if client is None:
+        client = AsyncOpenAI(api_key=key)
+        bucket[key] = client
+    return client
 
 
 @lru_cache(maxsize=1)

@@ -28,6 +28,7 @@ class Settings(BaseSettings):
 
     app_env: str = "development"
     log_level: str = "INFO"
+    cors_allow_origins: list[str] = ["*"]
 
     use_local_lora: bool = False
     local_lora_adapter_path: str = "models/disposal-qwen-lora-adapter"
