@@ -76,3 +76,19 @@ def test_large_waste_mcp_and_chat_endpoint_end_to_end() -> None:
     assert data["disposal_category"] == "가격 조회 (대형폐기물)"
     assert "2,000원" in data["steps"][0]
     assert data["citations"][0]["doc_id"].startswith("PRICE_LW_")
+
+
+def test_large_waste_attached_spec_and_range_matching() -> None:
+    assert detect_price_domain("서울특별시 서초구 전기장판 가격 얼마야?") == "대형폐기물"
+
+    # 붙여쓰기('3인용소파') 분리 및 동의어('쇼파') 매칭 검증
+    attached_gn = lookup_price("3인용소파 수수료 얼마야?", user_region="서울특별시 강남구")
+    assert attached_gn.status == "found"
+    assert attached_gn.prices == {"3인용": 7000}
+
+    # 범위 규격('3~4인용', '2인용 이상') 매칭 시 관련 없는 1인용·회전의자·안마의자 등이 제외되어야 함
+    icheon = lookup_price("3인용 소파 수수료 얼마야?", user_region="경기도 이천시")
+    assert icheon.status == "needs_clarification"
+    assert len(icheon.available_options) == 2
+    specs = {opt["대형폐기물규격"] for opt in icheon.available_options}
+    assert specs == {"3~4인용", "2인용 이상"}

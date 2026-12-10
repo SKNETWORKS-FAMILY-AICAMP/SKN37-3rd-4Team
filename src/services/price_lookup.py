@@ -156,6 +156,28 @@ LARGE_WASTE_ITEM_HINTS = (
     "피아노",
     "욕조",
     "수족관",
+    "텔레비전",
+    "tv",
+    "모니터",
+    "컴퓨터",
+    "프린터",
+    "청소기",
+    "전자레인지",
+    "전기장판",
+    "전기요",
+    "선풍기",
+    "에어프라이어",
+    "밥솥",
+    "정수기",
+    "행거",
+    "유모차",
+    "보행기",
+    "캐리어",
+    "이불",
+    "변기",
+    "싱크대",
+    "난방기구",
+    "거울",
 )
 
 LARGE_WASTE_SYNONYMS: dict[str, tuple[str, ...]] = {
@@ -545,8 +567,19 @@ def _collect_distinct_options(
     return options
 
 
+_LARGE_WASTE_ATTACHED_SPEC_RE = re.compile(
+    r"(\d+(?:\.\d+)?\s*(?:인용|단|칸|평|cm|kg|인치))(?=[가-힣A-Za-z])",
+    re.IGNORECASE,
+)
+_LARGE_WASTE_SPEC_ONLY_RE = re.compile(
+    r"^\d+(?:[.~-]\d+)?\s*(?:인용|단|칸|평|cm|kg|인치|ℓ|l|이상|이하|미만|초과)?$",
+    re.IGNORECASE,
+)
+_LARGE_WASTE_NUM_UNIT_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*(인용|단|칸|평|cm|kg|인치)$", re.IGNORECASE)
+
+
 def _extract_large_waste_tokens(
-    query: str, target_sido: str, target_sigungu: str
+    query: str, target_sido: str = "", target_sigungu: str = ""
 ) -> list[str]:
     """질문에서 지역·가격 불용어를 제거하고 대형폐기물 품목·규격 핵심 토큰을 추출합니다."""
     text = query or ""
@@ -555,6 +588,9 @@ def _extract_large_waste_tokens(
             text = text.replace(rem, " ")
     for alias in sorted(SIDO_ALIASES.keys(), key=len, reverse=True):
         text = text.replace(alias, " ")
+
+    # '3인용소파', '60cm선풍기' 같은 규격+품목 붙여쓰기를 분리
+    text = _LARGE_WASTE_ATTACHED_SPEC_RE.sub(r"\1 ", text)
 
     raw_tokens = re.findall(r"[가-힣A-Za-z0-9]+", text)
     tokens: list[str] = []
@@ -570,6 +606,40 @@ def _extract_large_waste_tokens(
     return tokens
 
 
+def _spec_token_matches_detail(detail_text: str, tok: str) -> bool:
+    """개별 규격/품목 토큰(숫자 범위 규격 예: '3~4인용', '2인용 이상' 포함)의 상세 텍스트 일치 여부를 판별합니다."""
+    lowered = detail_text.lower()
+    variants = LARGE_WASTE_SYNONYMS.get(tok.lower(), (tok,))
+    if any(v.lower() in lowered for v in variants):
+        return True
+
+    m_tok = _LARGE_WASTE_NUM_UNIT_RE.match(tok.strip())
+    if not m_tok:
+        return False
+
+    num = float(m_tok.group(1))
+    unit = re.escape(m_tok.group(2).lower())
+
+    # 1) '3~4인용', '100~150cm' 범위 매칭
+    for lo_s, hi_s in re.findall(rf"(\d+(?:\.\d+)?)\s*[~-]\s*(\d+(?:\.\d+)?)\s*{unit}", lowered):
+        if float(lo_s) <= num <= float(hi_s):
+            return True
+
+    # 2) '2인용 이상', '150cm 초과' 하한 매칭
+    for lo_s, op in re.findall(rf"(\d+(?:\.\d+)?)\s*{unit}\s*(이상|초과)", lowered):
+        lo = float(lo_s)
+        if (op == "이상" and num >= lo) or (op == "초과" and num > lo):
+            return True
+
+    # 3) '4인용 이하', '200cm 미만' 상한 매칭
+    for hi_s, op in re.findall(rf"(\d+(?:\.\d+)?)\s*{unit}\s*(이하|미만)", lowered):
+        hi = float(hi_s)
+        if (op == "이하" and num <= hi) or (op == "미만" and num < hi):
+            return True
+
+    return False
+
+
 def _match_large_waste_rows(df: pd.DataFrame, tokens: list[str]) -> pd.DataFrame:
     """대형폐기물명·규격·구분명에서 품목/규격 토큰과 일치하는 행을 단계적으로 좁힙니다."""
     if df.empty or not tokens:
@@ -580,9 +650,13 @@ def _match_large_waste_rows(df: pd.DataFrame, tokens: list[str]) -> pd.DataFrame
     norm_names = names.str.replace(r"\s+", "", regex=True).str.lower()
     norm_specs = specs.str.replace(r"\s+", "", regex=True).str.lower()
 
+    # 규격 전용 토큰('3인용', '60cm')으로 다른 품목 행이 끌려오지 않도록 품목 토큰을 우선 앵커로 사용
+    item_anchor_tokens = [tok for tok in tokens if not _LARGE_WASTE_SPEC_ONLY_RE.match(tok)]
+    anchor_tokens = item_anchor_tokens or tokens
+
     # 1) 품목명 정확 일치 우선 (예: '문틀', '의자', '장롱')
     exact_mask = pd.Series(False, index=df.index)
-    for tok in tokens:
+    for tok in anchor_tokens:
         variants = LARGE_WASTE_SYNONYMS.get(tok.lower(), (tok,))
         for v in variants:
             v_norm = re.sub(r"\s+", "", v).lower()
@@ -594,7 +668,7 @@ def _match_large_waste_rows(df: pd.DataFrame, tokens: list[str]) -> pd.DataFrame
     # 2) 정확 일치가 없으면 품목명 부분 일치 (양방향: '문틀' in '나무문틀' 또는 '장롱' in '장롱(옷장)') 및 규격 직접 일치
     if matched.empty:
         sub_mask = pd.Series(False, index=df.index)
-        for tok in tokens:
+        for tok in anchor_tokens:
             variants = LARGE_WASTE_SYNONYMS.get(tok.lower(), (tok,))
             for v in variants:
                 v_norm = re.sub(r"\s+", "", v).lower()
@@ -607,23 +681,20 @@ def _match_large_waste_rows(df: pd.DataFrame, tokens: list[str]) -> pd.DataFrame
     if matched.empty:
         return matched
 
-    # 3) 나머지 토큰(예: '환자용', '1인용', '60cm', '라텍스')으로 규격·구분 세부 필터링
+    # 3) 나머지 토큰(예: '환자용', '1인용', '3인용'→'3~4인용', '60cm', '라텍스')으로 규격·구분 세부 필터링
     combined_detail = (
         matched["대형폐기물명"].astype(str)
         + " "
         + matched["대형폐기물구분명"].astype(str)
         + " "
         + matched["대형폐기물규격"].astype(str)
-    ).str.lower()
+    )
 
     refined = matched
     for tok in tokens:
-        variants = LARGE_WASTE_SYNONYMS.get(tok.lower(), (tok,))
-        tok_mask = pd.Series(False, index=refined.index)
-        for v in variants:
-            tok_mask |= combined_detail.loc[refined.index].str.contains(
-                re.escape(v.lower()), regex=False
-            )
+        tok_mask = combined_detail.loc[refined.index].apply(
+            lambda txt, _tok=tok: _spec_token_matches_detail(txt, _tok)
+        )
         if tok_mask.any():
             refined = refined[tok_mask]
     return refined

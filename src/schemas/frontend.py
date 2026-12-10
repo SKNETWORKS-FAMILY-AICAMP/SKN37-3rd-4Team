@@ -101,6 +101,7 @@ class PriceFiltersResponse(BaseModel):
     filters: dict[str, list[str]] = Field(default_factory=dict)
     available_capacities: list[str] = Field(default_factory=list)
     items: list[str] = Field(default_factory=list)
+    matched_options: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class CustomRulesRequest(BaseModel):

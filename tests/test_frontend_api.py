@@ -68,6 +68,16 @@ def test_price_filters_and_direct_lookup_endpoints() -> None:
     lw_f_data = lw_filters.json()
     assert "문틀" in lw_f_data["items"]
 
+    sofa_filters = client.get(
+        "/api/v1/price/filters",
+        params={"domain": "대형폐기물", "region": "서울특별시 서초구", "query": "3인용 소파"},
+    )
+    assert sofa_filters.status_code == 200
+    sofa_data = sofa_filters.json()
+    assert sofa_data["total_candidates"] == 1
+    assert sofa_data["items"] == ["소파(응접세트)"]
+    assert sofa_data["matched_options"][0]["수수료"] == "7,000원"
+
     gb_filters = client.get(
         "/api/v1/price/filters",
         params={"domain": "종량제봉투", "region": "서울특별시 강남구"},
