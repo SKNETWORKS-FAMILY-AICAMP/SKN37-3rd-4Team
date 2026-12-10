@@ -22,7 +22,9 @@ from src.services.price_lookup import (
     GARBAGE_CONDITION_COLS,
     LARGE_WASTE_CONDITION_COLS,
     PAYMENT_CONDITION_COLS,
+    _extract_large_waste_tokens,
     _extract_region_candidates,
+    _match_large_waste_rows,
     _parse_int_price,
     load_price_datasets,
     lookup_price,
@@ -254,6 +256,8 @@ def get_price_filters(
 
     available_capacities: list[str] = []
     items: list[str] = []
+    matched_options: list[dict[str, Any]] = []
+    total_candidates = len(scoped_df)
 
     if domain in {"종량제봉투", "납부필증"}:
         price_cols = [c for c in scoped_df.columns if c.endswith("가격")]
@@ -261,30 +265,50 @@ def get_price_filters(
             if any(_parse_int_price(v) is not None for v in scoped_df[col].tolist()):
                 available_capacities.append(col.replace("가격", ""))
     else:
-        kw = (query or "").strip().lower()
-        name_vals = scoped_df["대형폐기물명"].tolist()
-        spec_vals = scoped_df["대형폐기물규격"].tolist()
+        clamped_limit = max(1, min(limit, 200))
+        cleaned_query = (query or "").strip()
+        if cleaned_query:
+            tokens = _extract_large_waste_tokens(cleaned_query)
+            target_df = _match_large_waste_rows(scoped_df, tokens) if tokens else scoped_df.iloc[0:0]
+            total_candidates = len(target_df)
+            for row in target_df.head(clamped_limit).itertuples(index=False):
+                fee_raw = str(getattr(row, "수수료", "0") or "0").strip()
+                try:
+                    fee_num = int(float(fee_raw))
+                except ValueError:
+                    fee_num = 0
+                ym = str(getattr(row, "유무료여부", "") or "").strip()
+                matched_options.append(
+                    {
+                        "대형폐기물구분명": str(getattr(row, "대형폐기물구분명", "") or "").strip(),
+                        "대형폐기물명": str(getattr(row, "대형폐기물명", "") or "").strip(),
+                        "대형폐기물규격": str(getattr(row, "대형폐기물규격", "") or "").strip(),
+                        "수수료": "무료 (0원)" if ym == "무료" else f"{fee_num:,}원",
+                        "유무료여부": ym,
+                        "데이터기준일자": str(getattr(row, "데이터기준일자", "") or "").strip(),
+                        "제공기관명": str(getattr(row, "제공기관명", "") or "").strip(),
+                    }
+                )
+        else:
+            target_df = scoped_df
+
         raw_items = sorted(
             {
-                str(name).strip()
-                for name, spec in zip(name_vals, spec_vals)
-                if str(name).strip()
-                and (
-                    not kw
-                    or kw in str(name).strip().lower()
-                    or kw in str(spec).strip().lower()
-                )
+                str(v).strip()
+                for v in target_df["대형폐기물명"].tolist()
+                if str(v).strip()
             }
         )
-        items = raw_items[: max(1, min(limit, 200))]
+        items = raw_items[:clamped_limit]
 
     return PriceFiltersResponse(
         domain=domain,
         region=resolved_region,
-        total_candidates=len(scoped_df),
+        total_candidates=total_candidates,
         filters=filters,
         available_capacities=available_capacities,
         items=items,
+        matched_options=matched_options,
     )
 
 
