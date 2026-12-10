@@ -80,7 +80,7 @@ def main() -> None:
 
     print(
         "분리수거 안내 챗봇 시작 (종료: /exit 또는 quit, "
-        "지역 변경: /region 서초구, 시설 변경: /facility 본사_오피스, 상태 확인: /status)"
+        "지역 변경: /region 서초구, 시설 변경: /facility 공동주택_아파트, 상태 확인: /status)"
     )
     print(f"현재 컨텍스트 -> region={region or '미지정'}, facility={facility or '미지정'}\n")
 

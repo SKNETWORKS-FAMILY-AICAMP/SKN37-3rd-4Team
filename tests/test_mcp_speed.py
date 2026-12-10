@@ -35,7 +35,7 @@ async def test_fetch_mcp_context_inprocess_mode(monkeypatch: pytest.MonkeyPatch)
     empty_res = await fetch_mcp_context(region="전국", facility="공통")
     assert empty_res == []
 
-    res = await fetch_mcp_context(region="서울특별시 강남구", facility="본사_오피스")
+    res = await fetch_mcp_context(region="서울특별시 강남구", facility="사무실")
     tools = {item["tool"] for item in res}
     assert "get_local_disposal_rule" in tools
     assert "get_collection_point_info" in tools

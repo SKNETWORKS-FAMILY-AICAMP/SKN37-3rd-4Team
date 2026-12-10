@@ -42,10 +42,15 @@ def test_meta_regions_facilities_and_options_endpoints() -> None:
     fac_resp = client.get("/api/v1/meta/facilities")
     assert fac_resp.status_code == 200
     fac_data = fac_resp.json()
-    assert "본사_오피스" in fac_data["facility_names"]
+    assert "사무실" in fac_data["facility_names"]
+    assert "본사_오피스" not in fac_data["facility_names"]
+    assert "공동주택_아파트" in fac_data["facility_names"]
+    assert "단독주택_원룸" in fac_data["facility_names"]
+    assert "공통_방문수거" in fac_data["facility_names"]
     assert "서초구" not in fac_data["facility_names"]
     by_name = {item["name"]: item for item in fac_data["facilities"]}
-    assert by_name["본사_오피스"]["has_collection_point"] is True
+    assert by_name["사무실"]["has_collection_point"] is True
+    assert by_name["공동주택_아파트"]["has_collection_point"] is True
 
     opt_resp = client.get("/api/v1/meta/options")
     assert opt_resp.status_code == 200

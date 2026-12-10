@@ -14,8 +14,8 @@ class ChatTurn(BaseModel):
 
 class ChatRequest(BaseModel):
     query: str = Field(..., min_length=1, description="사용자 분리수거 질문")
-    region: str | None = Field(default=None, description="지자체명 (예: 서초구)")
-    facility: str | None = Field(default=None, description="내부 시설명 (예: 본사_오피스)")
+    region: str | None = Field(default=None, description="지자체명 (예: 서울특별시 강남구)")
+    facility: str | None = Field(default=None, description="생활 공간·시설명 (예: 공동주택_아파트, 사무실)")
     session_id: str | None = Field(default=None, description="멀티턴 맥락 유지를 위한 세션 ID")
     history: list[ChatTurn] = Field(default_factory=list, description="이전 대화 턴 목록 (선택)")
     custom_space_name: str | None = Field(default=None, description="사용자 공간명 (예: 우리 아파트, OO빌라)")
