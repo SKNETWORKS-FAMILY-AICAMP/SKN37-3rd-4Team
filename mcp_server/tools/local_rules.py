@@ -27,6 +27,12 @@ def lookup_local_rule(region: str) -> dict[str, Any]:
     """지자체별 배출 요일과 특이 규정을 조회합니다."""
     key = (region or "").strip()
     rule = LOCAL_RULES_DB.get(key)
+    matched_key = key
+    if not rule and " " in key:
+        tail = key.split()[-1]
+        if tail in LOCAL_RULES_DB:
+            rule = LOCAL_RULES_DB[tail]
+            matched_key = tail
     if not rule:
         return {
             "found": False,
@@ -35,6 +41,6 @@ def lookup_local_rule(region: str) -> dict[str, Any]:
         }
     return {
         "found": True,
-        "region": key,
+        "region": matched_key,
         "rule": rule,
     }

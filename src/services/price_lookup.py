@@ -377,10 +377,11 @@ def _extract_region_candidates(
         region_hint = ""
 
     combined_text = f"{region_hint} {query or ''}".strip()
+    unique_regions = reviewed_df[["시도명", "시군구명"]].drop_duplicates()
     all_pairs = sorted(
         {
-            (row["시도명"].strip(), row["시군구명"].strip())
-            for _, row in reviewed_df[["시도명", "시군구명"]].iterrows()
+            (str(sd).strip(), str(sg).strip())
+            for sd, sg in unique_regions.itertuples(index=False, name=None)
         }
     )
 

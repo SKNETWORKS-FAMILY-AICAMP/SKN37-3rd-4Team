@@ -41,6 +41,12 @@ def lookup_collection_point(location: str) -> dict[str, Any]:
     """시설 또는 지역 내 전용 수거함 위치 및 운영 정보를 조회합니다."""
     key = (location or "").strip()
     info = COLLECTION_POINTS_DB.get(key)
+    matched_key = key
+    if not info and " " in key:
+        tail = key.split()[-1]
+        if tail in COLLECTION_POINTS_DB:
+            info = COLLECTION_POINTS_DB[tail]
+            matched_key = tail
     if not info:
         return {
             "found": False,
@@ -49,6 +55,6 @@ def lookup_collection_point(location: str) -> dict[str, Any]:
         }
     return {
         "found": True,
-        "location": key,
+        "location": matched_key,
         "points": info,
     }

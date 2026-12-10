@@ -293,12 +293,17 @@ def retrieve_guidelines(
     facility: str = "공통",
     top_k: int = 4,
     is_retry: bool = False,
+    precomputed_embedding: list[float] | None = None,
 ) -> list[RetrievedChunk]:
     collection = get_chroma_collection()
     if collection.count() == 0:
         return []
 
-    query_embedding = embed_query_text(query_text)
+    query_embedding = (
+        precomputed_embedding
+        if precomputed_embedding is not None
+        else embed_query_text(query_text)
+    )
     n_candidates = min(max(top_k * 3, 12), collection.count())
     results = collection.query(
         query_embeddings=[query_embedding],

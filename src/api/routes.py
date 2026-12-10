@@ -7,8 +7,11 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 
 from src.graph.workflow import build_workflow
+from src.rag.vector_store import get_chroma_collection
 from src.schemas.query import ChatRequest
 from src.schemas.response import FinalAnswer
+from src.services.price_lookup import load_price_datasets
+from src.utils.llm_factory import get_async_openai_client, load_prompts
 
 logger = logging.getLogger("recycling-rag-agent.api")
 router = APIRouter()
@@ -24,6 +27,16 @@ async def get_workflow_app() -> Any:
             if _workflow_app is None:
                 _workflow_app = build_workflow()
     return _workflow_app
+
+
+async def warmup_resources() -> None:
+    """서버 기동 시 워크플로우·프롬프트·Chroma·가격 CSV 캐시를 미리 워밍업합니다."""
+    await get_workflow_app()
+    for loader in (load_prompts, get_chroma_collection, load_price_datasets, get_async_openai_client):
+        try:
+            loader()
+        except Exception as exc:
+            logger.debug("리소스 프리워밍 건너뜀 (%s): %s", getattr(loader, "__name__", loader), exc)
 
 
 def reset_workflow_app() -> None:

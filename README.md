@@ -24,7 +24,8 @@ SKN_3RD_Project/
 ├── docs/
 │   ├── 데이터_수집_및_전처리.md
 │   ├── 시스템 아키텍쳐.md
-│   └── 테스트_계획_및_결과_보고서.md
+│   ├── 테스트_계획_및_결과_보고서.md
+│   └── 시연_시나리오_및_데모가이드.md
 ├── mcp_server/              # MCP 서버 및 지역·시설·가격 조회 도구
 ├── scripts/                 # 데이터 정제·복구, 검증, Chroma 적재, CLI·레이턴시·평가 스크립트
 ├── src/
@@ -33,7 +34,7 @@ SKN_3RD_Project/
 │   ├── rag/                 # Chroma 검색·지역 매칭·리랭킹
 │   ├── schemas/             # Pydantic 입출력 계약 스키마
 │   └── services/            # 종량제봉투·납부필증·대형폐기물 구조화 가격 조회
-├── tests/                   # pytest 단위·통합 테스트 (37건)
+├── tests/                   # pytest 단위·통합 테스트 (40건)
 └── ui/                      # 서비스 UI (별도 개발 진행 중)
 ```
 
@@ -97,7 +98,7 @@ uvicorn src.main:app --reload
 # 대화형 CLI 실행 (서버 기동 후 별도 터미널)
 python scripts/chat_cli.py
 
-# 전체 단위·통합 테스트 실행 (37 passed)
+# 전체 단위·통합 테스트 실행 (43 passed)
 python -m pytest tests -v
 
 # 노드별 응답 속도 프로파일링
@@ -110,3 +111,4 @@ python scripts/profile_latency.py
 - [데이터 수집 및 전처리 문서](docs/데이터_수집_및_전처리.md)
 - [시스템 아키텍처 문서](docs/시스템%20아키텍쳐.md)
 - [테스트 계획 및 결과 보고서](docs/테스트_계획_및_결과_보고서.md)
+- [시연 시나리오 및 발표 데모 가이드](docs/시연_시나리오_및_데모가이드.md)
