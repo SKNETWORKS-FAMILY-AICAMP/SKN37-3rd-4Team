@@ -2,8 +2,15 @@ from __future__ import annotations
 
 from configs.settings import settings
 from src.graph.state import AgentState
+from src.services.price_lookup import is_price_query
 
 MAX_RETRIES = getattr(settings, "max_retrieve_retries", 1)
+
+
+def route_entry_intent(state: AgentState) -> str:
+    if is_price_query(state.get("user_query", "")):
+        return "price_lookup"
+    return "parse_query"
 
 
 def route_after_retrieve(state: AgentState) -> str:
