@@ -9,6 +9,7 @@ from typing import Any
 from configs.settings import settings
 from src.graph.state import AgentState
 from src.schemas.response import Citation, FinalAnswer
+from src.services.price_lookup import format_price_result_as_final_answer, is_price_query, lookup_price
 from src.utils.llm_factory import get_async_openai_client, load_prompts
 
 FINAL_ANSWER_KEYS = {
@@ -21,7 +22,7 @@ FINAL_ANSWER_KEYS = {
     "is_fallback",
 }
 
-MAX_CONTEXT_CHARS_PER_DOC = 500
+MAX_CONTEXT_CHARS_PER_DOC = 1000
 
 JSON_SCHEMA_INSTRUCTION = (
     "\n\n반드시 아래 7개 키만 포함한 유효한 JSON 객체 하나만 출력하세요. "
@@ -152,24 +153,80 @@ def _clip_content(content: str, max_chars: int = MAX_CONTEXT_CHARS_PER_DOC) -> s
     return text[:max_chars].rstrip() + "..."
 
 
+def _format_chunk_region_label(region_value: str, source_type: str, user_region: str) -> str:
+    has_user_region = bool(user_region and user_region != "전국")
+    if not has_user_region and source_type == "internal":
+        return "시설 규정(지역 미지정)"
+    return region_value
+
+
+def _build_ambiguous_variant_notice(user_query: str, chunks: list[Any]) -> str:
+    """동명/유사 품목이 조건(은박·재질 등)에 따라 배출 분류가 갈리면 되묻기 힌트를 생성합니다."""
+    text = (user_query or "").strip()
+    upper = text.upper()
+    if any(term in text for term in ("뽁뽁", "에어캡", "단열시트")) and not any(
+        spec in upper for spec in ("PE", "PVC", "은박", "유색", "택배", "포장")
+    ):
+        joined = "\n".join(getattr(c, "content", "") for c in chunks)
+        has_vinyl = "비닐" in joined
+        has_trash = "종량제" in joined
+        if has_vinyl and has_trash:
+            return (
+                "품목 충돌 감지: 질문한 '뽁뽁이/단열시트' 계열은 조건에 따라 배출 분류가 다릅니다. "
+                "하나의 분류로 단정하지 말고 disposal_category에 '조건 확인 필요 (비닐류 또는 일반쓰레기(종량제))'로 표기한 뒤, "
+                "steps 첫 단계에서 '은박이 붙어 있는 은박 에어캡인지', '창문 단열시트라면 재질 표시가 PE인지 PVC인지', "
+                "'일반 포장용 뽁뽁이(에어캡)인지'를 되묻고 각 조건별 배출 방법을 함께 안내하세요."
+            )
+    return "없음"
+
+
+def _build_hybrid_price_block(user_query: str, user_region: str) -> tuple[str, Citation | None]:
+    if not is_price_query(user_query):
+        return "없음", None
+    price_res = lookup_price(query=user_query, user_region=user_region or None)
+    price_ans = format_price_result_as_final_answer(price_res)
+    payload = {
+        "status": price_res.status,
+        "domain": price_res.domain,
+        "region": price_res.region,
+        "disposal_category": price_ans.disposal_category,
+        "steps": price_ans.steps,
+        "warnings": price_ans.warnings,
+        "local_or_facility_note": price_ans.local_or_facility_note,
+    }
+    price_cit = price_ans.citations[0] if price_ans.citations else None
+    return json.dumps(payload, ensure_ascii=False), price_cit
+
+
 async def generate_answer_node(state: AgentState) -> dict:
     prompts = load_prompts()
     chunks = state.get("retrieved_chunks", [])
     mcp_results = [r for r in state.get("mcp_results", []) if r.get("found") is not False]
+    parsed = state.get("parsed_query")
+    effective_region = (
+        getattr(parsed, "region", "") or state.get("user_region", "")
+    ).strip()
 
     context_blocks = [
         (
-            f"- doc_id: {c.doc_id} | title: {c.title} | source_type: {c.source_type} | region: {c.region}\n"
+            f"- doc_id: {c.doc_id} | title: {c.title} | source_type: {c.source_type} | "
+            f"region: {_format_chunk_region_label(c.region, c.source_type, effective_region)}\n"
             f"  내용: {_clip_content(c.content)}"
         )
         for c in chunks
     ]
     mcp_block = json.dumps(mcp_results, ensure_ascii=False) if mcp_results else "없음"
+    price_block, price_citation = _build_hybrid_price_block(
+        state.get("user_query", ""), effective_region
+    )
+    variant_notice = _build_ambiguous_variant_notice(state.get("user_query", ""), chunks)
 
     user_prompt = (
         f"[사용자 질문]\n{state['user_query']}\n\n"
         f"[검색된 근거 문서]\n" + ("\n".join(context_blocks) if context_blocks else "없음") + "\n\n"
-        f"[MCP 조회 결과]\n{mcp_block}"
+        f"[MCP 조회 결과]\n{mcp_block}\n\n"
+        f"[구조화 가격 조회 결과]\n{price_block}\n\n"
+        f"[동명·조건 충돌 되묻기 안내]\n{variant_notice}"
     )
 
     use_local_lora = bool(getattr(settings, "use_local_lora", False))
@@ -244,6 +301,20 @@ async def generate_answer_node(state: AgentState) -> dict:
         top = chunks[0]
         verified_citations.append(
             Citation(doc_id=top.doc_id, title=top.title, source_type=top.source_type)
+        )
+
+    if price_citation is not None and price_citation.doc_id not in seen_doc_ids:
+        verified_citations.append(price_citation)
+        seen_doc_ids.add(price_citation.doc_id)
+
+    cited_chunks = [valid_map[c.doc_id] for c in verified_citations if c.doc_id in valid_map]
+    needs_review_doc = any(
+        ("자료 검토 필요" in c.content or "검토 주의:" in c.content)
+        for c in (cited_chunks or chunks[:1])
+    )
+    if needs_review_doc and not any("자료 검토" in w or "공식 원문" in w for w in answer.warnings):
+        answer.warnings.append(
+            "참고 자료에 '자료 검토 필요'가 표시된 품목이므로 실제 배출 전 공식 원문 및 관할 지자체 기준을 확인해 주세요."
         )
 
     answer.citations = verified_citations

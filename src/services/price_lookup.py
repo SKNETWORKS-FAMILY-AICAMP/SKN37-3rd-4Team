@@ -121,6 +121,19 @@ PRICE_TARGET_KEYWORDS = (
     "스티커",
 )
 
+DISPOSAL_QUESTION_CUES = (
+    "버려야",
+    "버리나요",
+    "버려요",
+    "버리는",
+    "배출방법",
+    "배출 방법",
+    "분리배출",
+    "분리수거",
+    "재활용",
+    "불연성",
+)
+
 CAPACITY_PATTERN = re.compile(r"(\d+(?:\.\d+)?)\s*(?:ℓ|l|L|리터)")
 
 
@@ -204,6 +217,14 @@ def is_price_query(query: str) -> bool:
     has_target_kw = any(kw in text for kw in PRICE_TARGET_KEYWORDS)
     has_capacity = bool(CAPACITY_PATTERN.search(text))
     return has_price_kw and (has_target_kw or has_capacity)
+
+
+def is_hybrid_disposal_and_price_query(query: str) -> bool:
+    """배출 방법 질문과 가격 문의를 함께 묻는 복합 질의인지 판별합니다."""
+    text = (query or "").strip()
+    if not is_price_query(text):
+        return False
+    return any(cue in text for cue in DISPOSAL_QUESTION_CUES)
 
 
 def detect_price_domain(query: str) -> Literal["종량제봉투", "납부필증"]:

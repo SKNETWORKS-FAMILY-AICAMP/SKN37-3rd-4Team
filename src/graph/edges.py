@@ -2,13 +2,22 @@ from __future__ import annotations
 
 from configs.settings import settings
 from src.graph.state import AgentState
-from src.services.price_lookup import is_price_query
+from src.services.price_lookup import is_hybrid_disposal_and_price_query, is_price_query
 
 MAX_RETRIES = getattr(settings, "max_retrieve_retries", 1)
 
 
+_EMPTY_CONTEXT_VALUES = {"", "전국", "공통", "없음", "미지정", "해당없음", "해당 없음", "none", "null"}
+
+
+def _has_specific_context(value: str | None) -> bool:
+    cleaned = (value or "").strip()
+    return cleaned.lower() not in _EMPTY_CONTEXT_VALUES
+
+
 def route_entry_intent(state: AgentState) -> str:
-    if is_price_query(state.get("user_query", "")):
+    query = state.get("user_query", "")
+    if is_price_query(query) and not is_hybrid_disposal_and_price_query(query):
         return "price_lookup"
     return "parse_query"
 
@@ -16,9 +25,8 @@ def route_entry_intent(state: AgentState) -> str:
 def route_after_retrieve(state: AgentState) -> str:
     parsed = state.get("parsed_query")
     if parsed and (
-        getattr(parsed, "needs_mcp", False)
-        or getattr(parsed, "region", "전국") != "전국"
-        or getattr(parsed, "facility", "공통") != "공통"
+        _has_specific_context(getattr(parsed, "region", ""))
+        or _has_specific_context(getattr(parsed, "facility", ""))
     ):
         return "mcp_tools"
     return "evidence_guard"
