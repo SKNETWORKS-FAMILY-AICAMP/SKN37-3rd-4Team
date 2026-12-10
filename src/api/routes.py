@@ -1,17 +1,41 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 
 from src.graph.nodes.clarify_node import get_mark_table
 from src.graph.workflow import build_workflow
 from src.rag.vector_store import get_chroma_collection
+from src.schemas.frontend import (
+    FacilityMetaResponse,
+    FrontendOptionsResponse,
+    PriceFiltersResponse,
+    PriceLookupRequest,
+    PriceLookupResponse,
+    RegionMetaResponse,
+    SessionHistoryResponse,
+)
 from src.schemas.query import ChatRequest
 from src.schemas.response import FinalAnswer
 from src.services.price_lookup import load_price_datasets
+from src.services.session_store import (
+    delete_session_record,
+    get_session_record,
+    record_session_turn,
+    resolve_turn_context,
+)
+from src.services.ui_metadata import (
+    execute_structured_price_lookup,
+    get_facility_metadata,
+    get_frontend_options,
+    get_price_filters,
+    get_region_metadata,
+)
 from src.utils.llm_factory import get_async_openai_client, load_prompts
 
 logger = logging.getLogger("recycling-rag-agent.api")
@@ -19,6 +43,15 @@ router = APIRouter()
 
 _workflow_app: Any = None
 _workflow_lock = asyncio.Lock()
+
+_STREAM_NODE_LABELS: dict[str, str] = {
+    "parse_query": "질의 분석 완료, 관련 규정을 검색하고 있습니다...",
+    "retrieve_docs": "관련 규정 검색 완료",
+    "mcp_tools": "지자체·시설 규정 조회 완료",
+    "evidence_guard": "근거 검증 완료, 답변을 정리하고 있습니다...",
+    "price_lookup": "정제 가격 데이터 조회 완료",
+    "ask_clarify": "추가 확인 안내 생성 완료",
+}
 
 
 async def get_workflow_app() -> Any:
@@ -31,13 +64,15 @@ async def get_workflow_app() -> Any:
 
 
 async def warmup_resources() -> None:
-    """서버 기동 시 워크플로우·프롬프트·Chroma·마크표·가격 CSV 캐시를 미리 워밍업합니다."""
+    """서버 기동 시 워크플로우·프롬프트·Chroma·마크표·메타·가격 CSV 캐시를 미리 워밍업합니다."""
     await get_workflow_app()
     for loader in (
         load_prompts,
         get_chroma_collection,
         get_mark_table,
         load_price_datasets,
+        get_region_metadata,
+        get_facility_metadata,
         get_async_openai_client,
     ):
         try:
@@ -52,6 +87,23 @@ def reset_workflow_app() -> None:
     _workflow_app = None
 
 
+def _build_initial_state(request: ChatRequest) -> tuple[dict[str, Any], str, str]:
+    effective_query, effective_region, effective_facility = resolve_turn_context(request)
+    initial_state: dict[str, Any] = {
+        "user_query": effective_query,
+        "user_region": effective_region,
+        "user_facility": effective_facility,
+        "retry_count": 0,
+        "retrieved_chunks": [],
+        "mcp_results": [],
+    }
+    return initial_state, effective_region, effective_facility
+
+
+def _sse_event(event: str, payload: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
 @router.get("/health")
 async def health_check() -> dict[str, str]:
     return {"status": "ok"}
@@ -59,17 +111,7 @@ async def health_check() -> dict[str, str]:
 
 @router.post("/chat", response_model=FinalAnswer, status_code=status.HTTP_200_OK)
 async def chat_endpoint(request: ChatRequest) -> FinalAnswer:
-    region = request.region or ""
-    facility = request.facility or ""
-
-    initial_state: dict[str, Any] = {
-        "user_query": request.query,
-        "user_region": region,
-        "user_facility": facility,
-        "retry_count": 0,
-        "retrieved_chunks": [],
-        "mcp_results": [],
-    }
+    initial_state, region, facility = _build_initial_state(request)
 
     try:
         app = await get_workflow_app()
@@ -86,6 +128,8 @@ async def chat_endpoint(request: ChatRequest) -> FinalAnswer:
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="최종 답변이 생성되지 않았습니다.",
             )
+
+        record_session_turn(request.session_id, request.query, region, facility, answer)
 
         cited_ids = [c.doc_id for c in (getattr(answer, "citations", None) or [])]
         logger.info(
@@ -109,3 +153,118 @@ async def chat_endpoint(request: ChatRequest) -> FinalAnswer:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="질의 처리 중 내부 오류가 발생했습니다.",
         ) from exc
+
+
+@router.post("/chat/stream")
+async def chat_stream_endpoint(request: ChatRequest) -> StreamingResponse:
+    initial_state, region, facility = _build_initial_state(request)
+
+    async def event_generator():
+        yield _sse_event(
+            "status",
+            {"node": "start", "label": "질의를 분석하고 있습니다..."},
+        )
+        try:
+            app = await get_workflow_app()
+            final_answer: FinalAnswer | None = None
+
+            if hasattr(app, "astream"):
+                async for update in app.astream(initial_state, stream_mode="updates"):
+                    for node_name, upd in update.items():
+                        payload: dict[str, Any] = {
+                            "node": node_name,
+                            "label": _STREAM_NODE_LABELS.get(node_name, f"{node_name} 단계 완료"),
+                        }
+                        if isinstance(upd, dict):
+                            if node_name == "retrieve_docs":
+                                payload["doc_count"] = len(upd.get("retrieved_chunks") or [])
+                            elif node_name == "evidence_guard":
+                                chk = upd.get("evidence_check")
+                                if chk is not None and not getattr(chk, "is_sufficient", True):
+                                    reason = getattr(chk, "reason", "") or ""
+                                    payload["label"] = (
+                                        "도메인 외·근거 부족 안내를 준비하고 있습니다..."
+                                        if "OOD" in reason
+                                        else "추가 근거를 재검색하고 있습니다..."
+                                    )
+                            if upd.get("final_answer") is not None:
+                                final_answer = upd["final_answer"]
+                        yield _sse_event("status", payload)
+            else:
+                result = await app.ainvoke(initial_state)
+                final_answer = result.get("final_answer")
+
+            if final_answer is None:
+                yield _sse_event(
+                    "error",
+                    {"detail": "최종 답변이 생성되지 않았습니다."},
+                )
+                return
+
+            record_session_turn(request.session_id, request.query, region, facility, final_answer)
+            yield _sse_event("answer", final_answer.model_dump())
+            yield _sse_event("done", {"ok": True})
+        except Exception:
+            logger.exception(
+                "스트리밍 질의 처리 중 예외 발생 | region=%r facility=%r query=%r",
+                region or "전국",
+                facility or "공통",
+                request.query,
+            )
+            yield _sse_event("error", {"detail": "질의 처리 중 내부 오류가 발생했습니다."})
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/sessions/{session_id}", response_model=SessionHistoryResponse)
+async def get_session_endpoint(session_id: str) -> SessionHistoryResponse:
+    record = get_session_record(session_id.strip())
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="세션을 찾을 수 없습니다.")
+    return SessionHistoryResponse(
+        session_id=record.session_id,
+        region=record.region,
+        facility=record.facility,
+        turns=record.turns,
+    )
+
+
+@router.delete("/sessions/{session_id}")
+async def delete_session_endpoint(session_id: str) -> dict[str, bool]:
+    return {"deleted": delete_session_record(session_id.strip())}
+
+
+@router.get("/meta/regions", response_model=RegionMetaResponse)
+async def meta_regions_endpoint(
+    domain: Literal["all", "disposal", "종량제봉투", "납부필증", "대형폐기물"] = Query(default="all"),
+) -> RegionMetaResponse:
+    return get_region_metadata(domain=domain)
+
+
+@router.get("/meta/facilities", response_model=FacilityMetaResponse)
+async def meta_facilities_endpoint() -> FacilityMetaResponse:
+    return get_facility_metadata()
+
+
+@router.get("/meta/options", response_model=FrontendOptionsResponse)
+async def meta_options_endpoint() -> FrontendOptionsResponse:
+    return get_frontend_options()
+
+
+@router.get("/price/filters", response_model=PriceFiltersResponse)
+async def price_filters_endpoint(
+    domain: Literal["종량제봉투", "납부필증", "대형폐기물"] = Query(default="대형폐기물"),
+    region: str | None = Query(default=None),
+    query: str = Query(default=""),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> PriceFiltersResponse:
+    return get_price_filters(domain=domain, region=region, query=query, limit=limit)
+
+
+@router.post("/price/lookup", response_model=PriceLookupResponse)
+async def price_lookup_endpoint(request: PriceLookupRequest) -> PriceLookupResponse:
+    return execute_structured_price_lookup(request)

@@ -1,12 +1,23 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1)
+    item: str | None = None
+    disposal_category: str | None = None
 
 
 class ChatRequest(BaseModel):
     query: str = Field(..., min_length=1, description="사용자 분리수거 질문")
     region: str | None = Field(default=None, description="지자체명 (예: 서초구)")
     facility: str | None = Field(default=None, description="내부 시설명 (예: 본사_오피스)")
+    session_id: str | None = Field(default=None, description="멀티턴 맥락 유지를 위한 세션 ID")
+    history: list[ChatTurn] = Field(default_factory=list, description="이전 대화 턴 목록 (선택)")
 
     @field_validator("query")
     @classmethod
@@ -16,7 +27,7 @@ class ChatRequest(BaseModel):
             raise ValueError("질문(query)은 공백만으로 구성될 수 없습니다.")
         return stripped
 
-    @field_validator("region", "facility")
+    @field_validator("region", "facility", "session_id")
     @classmethod
     def normalize_optional_str(cls, value: str | None) -> str | None:
         if value is None:

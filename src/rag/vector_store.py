@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from openai import AsyncOpenAI, OpenAI
 
 from configs.settings import settings
+from src.utils.llm_factory import get_async_openai_client as _get_loop_async_openai_client
 
 load_dotenv(override=False)
 
@@ -30,9 +31,8 @@ def get_openai_client() -> OpenAI:
     return OpenAI(api_key=_resolve_openai_api_key())
 
 
-@lru_cache(maxsize=1)
 def get_async_openai_client() -> AsyncOpenAI:
-    return AsyncOpenAI(api_key=_resolve_openai_api_key())
+    return _get_loop_async_openai_client(api_key=_resolve_openai_api_key())
 
 
 def _cache_set_embedding(key: tuple[str, str], vec: list[float]) -> None:
