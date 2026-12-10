@@ -6,9 +6,10 @@ LLM을 연동한 **내·외부 문서 기반 분리배출 질의응답 + 지자�
 
 ## 1. 주요 기능 및 설계 특징
 - **환각 방지 RAG 파이프라인**: LangGraph(`parse_query → retrieve_docs → mcp_tools → evidence_guard → generate_answer / fallback_answer`)를 통해 검색 근거(`doc_id`) 기반 인용만 허용하고, 근거 부족·OOD 질의는 안전 폴백으로 차단합니다.
-- **내·외부 7종 지식 통합 (`1,397건`)**: 내부 시설 규정(`12건`), 전국 지자체 배출 규칙(`222건`), 환경부 가이드라인(`66건`), 앱 Q&A(`100건`), 분리배출 표시 마크(`25건`), 특수폐기물 처리기준(`86건`), 분리배출 품목 사전(`886건`)을 ChromaDB(`waste_rules_v2`)에 통합했습니다.
+- **내·외부 7종 지식 통합 (`1,403건`)**: 범용 주거·생활 공간 및 시설 규정(`18건` — `공동주택_아파트`, `단독주택_원룸`, `사무실_공유오피스`, `소상공인_매장`, `공통_방문수거` 등), 전국 지자체 배출 규칙(`222건`), 환경부 가이드라인(`66건`), 앱 Q&A(`100건`), 분리배출 표시 마크(`25건`), 특수폐기물 처리기준(`86건`), 분리배출 품목 사전(`886건`)을 ChromaDB(`waste_rules_v2`)에 통합했습니다.
 - **정형 가격·수수료 조회 분리 (`price_lookup.py`)**: 종량제봉투(`667원본행 → 607후보행`), 납부필증(`342원본행 → 309후보행`), 대형폐기물 수수료(`23,499원본행 → 22,100후보행`)는 벡터 검색 대신 무결성 검증을 통과한 구조화 CSV에서 정확히 조회하며, 가격 충돌·미확정 지역은 임의 추정 없이 안내합니다.
-- **MCP 도구 연동**: 지역·시설별 수거함 정보 및 가격 조회 도구를 MCP 서버(`mcp_server/server.py`)로 제공합니다.
+- **프론트엔드 연동·범용 커스텀 공간 규칙 지원**: CORS, 지역·시설 메타 API(`/api/v1/meta/*`), 전용 가격 API(`/api/v1/price/*`), 멀티턴 세션(`session_id`/`history`), SSE 실시간 스트리밍(`/api/v1/chat/stream`), 사용자 커스텀 공간 규칙(`/api/v1/sessions/{id}/custom-rules`)을 제공합니다.
+- **MCP 도구 연동**: 지역·공간별 거점/수거함 정보 및 가격 조회 도구를 MCP 서버(`mcp_server/server.py`)로 제공합니다.
 
 ---
 
@@ -29,12 +30,12 @@ SKN_3RD_Project/
 ├── mcp_server/              # MCP 서버 및 지역·시설·가격 조회 도구
 ├── scripts/                 # 데이터 정제·복구, 검증, Chroma 적재, CLI·레이턴시·평가 스크립트
 ├── src/
-│   ├── api/                 # FastAPI 라우터 (GET /health, POST /chat)
+│   ├── api/                 # FastAPI 라우터 (/health, /chat, /chat/stream, /meta/*, /price/*, /sessions/*)
 │   ├── graph/               # LangGraph 워크플로우, 상태, 조건부 라우팅, 노드
-│   ├── rag/                 # Chroma 검색·지역 매칭·리랭킹
-│   ├── schemas/             # Pydantic 입출력 계약 스키마
-│   └── services/            # 종량제봉투·납부필증·대형폐기물 구조화 가격 조회
-├── tests/                   # pytest 단위·통합 테스트 (40건)
+│   ├── rag/                 # Chroma 검색·지역 매칭·리랭킹·마크 표
+│   ├── schemas/             # Pydantic 입출력 계약 및 프론트엔드 API 스키마 (frontend.py 등)
+│   └── services/            # 정형 가격 조회, 세션·커스텀 규칙(session_store.py), 메타(ui_metadata.py)
+├── tests/                   # pytest 단위·통합 테스트 (77건)
 └── ui/                      # 서비스 UI (별도 개발 진행 중)
 ```
 
@@ -69,7 +70,7 @@ python scripts/build_mark_docs.py
 python scripts/build_special_waste_docs.py
 python scripts/build_recycling_dict_docs.py
 
-# 2) Chroma DB(waste_rules_v2, 1,397건) 적재
+# 2) Chroma DB(waste_rules_v2, 1,403건) 적재
 python scripts/ingest_chroma.py --chroma-dir data/chroma_db_v2 --collection waste_rules_v2 --reset --inputs `
   data/processed/sigungu_waste_rules.json `
   data/processed/env_guide_docs.json `
@@ -101,7 +102,7 @@ uvicorn src.main:app --reload
 # 대화형 CLI 실행 (서버 기동 후 별도 터미널)
 python scripts/chat_cli.py
 
-# 전체 단위·통합 테스트 실행 (70 passed)
+# 전체 단위·통합 테스트 실행 (77 passed)
 python -m pytest tests -v
 
 # 노드별 응답 속도 프로파일링

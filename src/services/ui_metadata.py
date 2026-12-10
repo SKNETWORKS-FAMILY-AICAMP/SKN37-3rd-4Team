@@ -68,10 +68,16 @@ _SAMPLE_QUERIES: tuple[SampleQueryItem, ...] = (
         region="서울특별시 관악구",
     ),
     SampleQueryItem(
-        category="시설 규정",
-        label="본사 오피스 배달용기",
-        query="양념 묻은 배달 플라스틱 용기 어디에 버려?",
-        facility="본사_오피스",
+        category="생활 공간 규정",
+        label="아파트 음식물·투명페트병",
+        query="음식물쓰레기랑 투명페트병 어떻게 버려?",
+        facility="공동주택_아파트",
+    ),
+    SampleQueryItem(
+        category="전국 방문수거",
+        label="폐가전 무상 방문수거",
+        query="냉장고랑 소형 폐가전 무료로 버리는 방법 알려줘",
+        facility="공통_방문수거",
     ),
 )
 

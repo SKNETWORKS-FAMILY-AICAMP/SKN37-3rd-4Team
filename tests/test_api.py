@@ -29,7 +29,7 @@ def test_chat_blank_query_returns_422():
     for blank in ["", "   ", "\n\t"]:
         resp = client.post(
             "/api/v1/chat",
-            json={"query": blank, "region": "서초구", "facility": "본사_오피스"},
+            json={"query": blank, "region": "서초구", "facility": "사무실"},
         )
         assert resp.status_code == 422
 
@@ -38,18 +38,18 @@ def test_chat_normal_with_region_and_facility(monkeypatch):
     def fake_handler(state):
         assert state["user_query"].strip() == "투명 페트병 라벨 떼고 버려?"
         assert state["user_region"].strip() == "서초구"
-        assert state["user_facility"].strip() == "본사_오피스"
+        assert state["user_facility"].strip() == "사무실"
         return {
             "final_answer": FinalAnswer(
                 item="투명 페트병",
                 disposal_category="재활용품(페트)",
                 steps=["내용물을 비우고 라벨을 제거합니다.", "압축 후 배출합니다."],
                 warnings=["이물질이 남지 않도록 헹궈 주세요."],
-                local_or_facility_note="본사 오피스 분리수거 스테이션 이용",
+                local_or_facility_note="사무실 분리수거 스테이션 이용",
                 citations=[
                     Citation(
                         doc_id="FAC-01",
-                        title="본사 오피스 분리수거 규정",
+                        title="사무실 분리수거 규정",
                         source_type="internal",
                     )
                 ],
@@ -69,7 +69,7 @@ def test_chat_normal_with_region_and_facility(monkeypatch):
         json={
             "query": "  투명 페트병 라벨 떼고 버려?  ",
             "region": " 서초구 ",
-            "facility": " 본사_오피스 ",
+            "facility": " 사무실 ",
         },
     )
     assert resp.status_code == 200
