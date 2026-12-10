@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 
+from src.graph.nodes.clarify_node import get_mark_table
 from src.graph.workflow import build_workflow
 from src.rag.vector_store import get_chroma_collection
 from src.schemas.query import ChatRequest
@@ -30,9 +31,15 @@ async def get_workflow_app() -> Any:
 
 
 async def warmup_resources() -> None:
-    """서버 기동 시 워크플로우·프롬프트·Chroma·가격 CSV 캐시를 미리 워밍업합니다."""
+    """서버 기동 시 워크플로우·프롬프트·Chroma·마크표·가격 CSV 캐시를 미리 워밍업합니다."""
     await get_workflow_app()
-    for loader in (load_prompts, get_chroma_collection, load_price_datasets, get_async_openai_client):
+    for loader in (
+        load_prompts,
+        get_chroma_collection,
+        get_mark_table,
+        load_price_datasets,
+        get_async_openai_client,
+    ):
         try:
             loader()
         except Exception as exc:
