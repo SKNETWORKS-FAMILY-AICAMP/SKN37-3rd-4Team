@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 
 import src.api.routes as routes_module
@@ -150,7 +151,7 @@ def test_multiturn_clarify_session_and_history_resolution(monkeypatch) -> None:
     assert client.get("/api/v1/sessions/ui-sess-1").status_code == 404
 
     # stateless history 전달 기반 조건·가격 되묻기 병합 검증
-    q_bubble, _, _ = resolve_turn_context(
+    q_bubble, _, _, _, _ = resolve_turn_context(
         ChatRequest(
             query="PE 재질이에요",
             history=[
@@ -166,7 +167,7 @@ def test_multiturn_clarify_session_and_history_resolution(monkeypatch) -> None:
     )
     assert q_bubble == "창문 뽁뽁이 (PE 재질) 어떻게 버려?"
 
-    q_price, _, _ = resolve_turn_context(
+    q_price, _, _, _, _ = resolve_turn_context(
         ChatRequest(
             query="가로90cm미만",
             history=[
@@ -238,3 +239,195 @@ def test_chat_stream_sse_events(monkeypatch) -> None:
 
     assert client.get("/api/v1/sessions/sse-sess-1").status_code == 200
     clear_all_sessions()
+
+
+def test_custom_rules_crud_and_chat_propagation(monkeypatch) -> None:
+    clear_all_sessions()
+    captured_states: list[dict] = []
+
+    class _CustomRuleDummyWorkflow:
+        async def ainvoke(self, state):
+            captured_states.append(dict(state))
+            return {
+                "final_answer": FinalAnswer(
+                    item="음식물쓰레기",
+                    disposal_category="음식물류폐기물",
+                    steps=["1층 RFID 종량기에 태그 후 배출"],
+                    local_or_facility_note="OO아파트 101동 기준 적용",
+                    citations=[
+                        Citation(
+                            doc_id="USER_CUSTOM_RULE",
+                            title="사용자 등록 공간 규칙 (OO아파트 101동)",
+                            source_type="user_custom_rule",
+                        )
+                    ],
+                    is_fallback=False,
+                )
+            }
+
+    async def fake_get_workflow_app():
+        return _CustomRuleDummyWorkflow()
+
+    monkeypatch.setattr(routes_module, "get_workflow_app", fake_get_workflow_app)
+
+    empty_resp = client.post("/api/v1/sessions/apt-1/custom-rules", json={"raw_text": "   "})
+    assert empty_resp.status_code == 422
+
+    upsert_resp = client.post(
+        "/api/v1/sessions/apt-1/custom-rules",
+        json={
+            "space_name": "OO아파트 101동",
+            "raw_text": "- 투명페트병은 지하 1층 전용함\n- 음식물은 1층 RFID 태그",
+        },
+    )
+    assert upsert_resp.status_code == 200
+    upsert_data = upsert_resp.json()
+    assert upsert_data["space_name"] == "OO아파트 101동"
+    assert upsert_data["rule_count"] == 2
+    assert upsert_data["rules"][0] == "투명페트병은 지하 1층 전용함"
+
+    get_resp = client.get("/api/v1/sessions/apt-1/custom-rules")
+    assert get_resp.status_code == 200
+    assert get_resp.json()["rule_count"] == 2
+
+    chat_resp = client.post(
+        "/api/v1/chat",
+        json={"query": "음식물쓰레기 어떻게 버려?", "session_id": "apt-1"},
+    )
+    assert chat_resp.status_code == 200
+    assert captured_states[0]["custom_space_name"] == "OO아파트 101동"
+    assert captured_states[0]["custom_rules"] == [
+        "투명페트병은 지하 1층 전용함",
+        "음식물은 1층 RFID 태그",
+    ]
+    assert chat_resp.json()["citations"][0]["doc_id"] == "USER_CUSTOM_RULE"
+
+    # 세션 없이 단발성 custom_rules 인라인 전달
+    inline_resp = client.post(
+        "/api/v1/chat",
+        json={
+            "query": "아이스팩 어떻게 버려?",
+            "custom_space_name": "우리 빌라",
+            "custom_rules": ["금요일 밤 대문 앞 수거"],
+        },
+    )
+    assert inline_resp.status_code == 200
+    assert captured_states[1]["custom_space_name"] == "우리 빌라"
+    assert captured_states[1]["custom_rules"] == ["금요일 밤 대문 앞 수거"]
+
+    del_resp = client.delete("/api/v1/sessions/apt-1/custom-rules")
+    assert del_resp.status_code == 200
+    assert del_resp.json() == {"deleted": True}
+    assert client.get("/api/v1/sessions/apt-1/custom-rules").json()["rule_count"] == 0
+    clear_all_sessions()
+
+
+@pytest.mark.asyncio
+async def test_guard_and_generate_support_custom_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from src.graph.nodes import generate_node, guard_node
+    from src.schemas.retrieval import EvidenceCheckResult, RetrievedChunk
+
+    guard_prompts_seen: list[str] = []
+    gen_prompts_seen: list[str] = []
+
+    class _DummyCompletions:
+        async def parse(self, model: str, messages: list[dict], response_format):
+            user_msg = messages[-1]["content"]
+            if response_format is EvidenceCheckResult:
+                guard_prompts_seen.append(user_msg)
+                return SimpleNamespace(
+                    choices=[
+                        SimpleNamespace(
+                            message=SimpleNamespace(
+                                parsed=EvidenceCheckResult(
+                                    is_sufficient=True,
+                                    reason="사용자 공간 규칙으로 답변 가능",
+                                    refined_query=None,
+                                )
+                            )
+                        )
+                    ]
+                )
+            gen_prompts_seen.append(user_msg)
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(
+                            parsed=FinalAnswer(
+                                item="투명페트병",
+                                disposal_category="재활용품(페트)",
+                                steps=["지하 1층 전용함에 배출"],
+                                local_or_facility_note="OO아파트 기준: 지하 1층 전용함",
+                                citations=[
+                                    Citation(
+                                        doc_id="USER_CUSTOM_RULE",
+                                        title="사용자 규칙",
+                                        source_type="user_custom_rule",
+                                    ),
+                                    Citation(
+                                        doc_id="HALLUCINATED_ID",
+                                        title="가짜문서",
+                                        source_type="external",
+                                    ),
+                                ],
+                                is_fallback=False,
+                            )
+                        )
+                    )
+                ]
+            )
+
+    class _DummyClient:
+        beta = SimpleNamespace(chat=SimpleNamespace(completions=_DummyCompletions()))
+
+    monkeypatch.setattr(guard_node, "get_async_openai_client", lambda: _DummyClient())
+    monkeypatch.setattr(generate_node, "get_async_openai_client", lambda: _DummyClient())
+
+    # 1) 검색 점수가 없어도 custom_rules가 있고 OOD가 아니면 가드 통과 가능
+    g_res = await guard_node.evidence_guard_node(
+        {
+            "user_query": "우리 아파트 투명페트병 어디에 버려?",
+            "retrieved_chunks": [],
+            "custom_space_name": "OO아파트",
+            "custom_rules": ["투명페트병은 지하 1층 전용함"],
+            "retry_count": 0,
+        }
+    )
+    assert g_res["evidence_check"].is_sufficient is True
+    assert "[USER_CUSTOM_RULE]" in guard_prompts_seen[0]
+
+    # 2) 명백한 OOD는 custom_rules가 있어도 차단
+    ood_res = await guard_node.evidence_guard_node(
+        {
+            "user_query": "파이썬 딕셔너리 에러 알려줘",
+            "retrieved_chunks": [],
+            "custom_space_name": "OO아파트",
+            "custom_rules": ["투명페트병은 지하 1층 전용함"],
+            "retry_count": 0,
+        }
+    )
+    assert ood_res["evidence_check"].is_sufficient is False
+
+    # 3) generate_node는 USER_CUSTOM_RULE 인용만 허용하고 가짜 doc_id는 제거
+    ans_res = await generate_node.generate_answer_node(
+        {
+            "user_query": "투명페트병 어디에 버려?",
+            "retrieved_chunks": [
+                RetrievedChunk(
+                    doc_id="ENV_PDF_P10",
+                    title="환경부 페트병",
+                    content="라벨 제거 후 배출",
+                    source_type="external_guide",
+                    score=0.85,
+                )
+            ],
+            "mcp_results": [],
+            "custom_space_name": "OO아파트",
+            "custom_rules": ["투명페트병은 지하 1층 전용함"],
+        }
+    )
+    assert "USER_CUSTOM_RULE" in gen_prompts_seen[0]
+    cited_ids = [c.doc_id for c in ans_res["final_answer"].citations]
+    assert cited_ids == ["USER_CUSTOM_RULE"]

@@ -12,6 +12,8 @@ from src.graph.nodes.clarify_node import get_mark_table
 from src.graph.workflow import build_workflow
 from src.rag.vector_store import get_chroma_collection
 from src.schemas.frontend import (
+    CustomRulesRequest,
+    CustomRulesResponse,
     FacilityMetaResponse,
     FrontendOptionsResponse,
     PriceFiltersResponse,
@@ -24,10 +26,12 @@ from src.schemas.query import ChatRequest
 from src.schemas.response import FinalAnswer
 from src.services.price_lookup import load_price_datasets
 from src.services.session_store import (
+    clear_session_custom_rules,
     delete_session_record,
     get_session_record,
     record_session_turn,
     resolve_turn_context,
+    set_session_custom_rules,
 )
 from src.services.ui_metadata import (
     execute_structured_price_lookup,
@@ -87,17 +91,23 @@ def reset_workflow_app() -> None:
     _workflow_app = None
 
 
-def _build_initial_state(request: ChatRequest) -> tuple[dict[str, Any], str, str]:
-    effective_query, effective_region, effective_facility = resolve_turn_context(request)
+def _build_initial_state(
+    request: ChatRequest,
+) -> tuple[dict[str, Any], str, str, str, list[str]]:
+    effective_query, effective_region, effective_facility, custom_space_name, custom_rules = (
+        resolve_turn_context(request)
+    )
     initial_state: dict[str, Any] = {
         "user_query": effective_query,
         "user_region": effective_region,
         "user_facility": effective_facility,
+        "custom_space_name": custom_space_name,
+        "custom_rules": custom_rules,
         "retry_count": 0,
         "retrieved_chunks": [],
         "mcp_results": [],
     }
-    return initial_state, effective_region, effective_facility
+    return initial_state, effective_region, effective_facility, custom_space_name, custom_rules
 
 
 def _sse_event(event: str, payload: dict[str, Any]) -> str:
@@ -111,7 +121,7 @@ async def health_check() -> dict[str, str]:
 
 @router.post("/chat", response_model=FinalAnswer, status_code=status.HTTP_200_OK)
 async def chat_endpoint(request: ChatRequest) -> FinalAnswer:
-    initial_state, region, facility = _build_initial_state(request)
+    initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(request)
 
     try:
         app = await get_workflow_app()
@@ -129,7 +139,15 @@ async def chat_endpoint(request: ChatRequest) -> FinalAnswer:
                 detail="최종 답변이 생성되지 않았습니다.",
             )
 
-        record_session_turn(request.session_id, request.query, region, facility, answer)
+        record_session_turn(
+            request.session_id,
+            request.query,
+            region,
+            facility,
+            answer,
+            custom_space_name=custom_space_name,
+            custom_rules=custom_rules,
+        )
 
         cited_ids = [c.doc_id for c in (getattr(answer, "citations", None) or [])]
         logger.info(
@@ -157,7 +175,7 @@ async def chat_endpoint(request: ChatRequest) -> FinalAnswer:
 
 @router.post("/chat/stream")
 async def chat_stream_endpoint(request: ChatRequest) -> StreamingResponse:
-    initial_state, region, facility = _build_initial_state(request)
+    initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(request)
 
     async def event_generator():
         yield _sse_event(
@@ -201,7 +219,15 @@ async def chat_stream_endpoint(request: ChatRequest) -> StreamingResponse:
                 )
                 return
 
-            record_session_turn(request.session_id, request.query, region, facility, final_answer)
+            record_session_turn(
+                request.session_id,
+                request.query,
+                region,
+                facility,
+                final_answer,
+                custom_space_name=custom_space_name,
+                custom_rules=custom_rules,
+            )
             yield _sse_event("answer", final_answer.model_dump())
             yield _sse_event("done", {"ok": True})
         except Exception:
@@ -229,6 +255,8 @@ async def get_session_endpoint(session_id: str) -> SessionHistoryResponse:
         session_id=record.session_id,
         region=record.region,
         facility=record.facility,
+        custom_space_name=record.custom_space_name,
+        custom_rules=record.custom_rules,
         turns=record.turns,
     )
 
@@ -236,6 +264,43 @@ async def get_session_endpoint(session_id: str) -> SessionHistoryResponse:
 @router.delete("/sessions/{session_id}")
 async def delete_session_endpoint(session_id: str) -> dict[str, bool]:
     return {"deleted": delete_session_record(session_id.strip())}
+
+
+@router.post("/sessions/{session_id}/custom-rules", response_model=CustomRulesResponse)
+@router.put("/sessions/{session_id}/custom-rules", response_model=CustomRulesResponse)
+async def upsert_custom_rules_endpoint(
+    session_id: str, request: CustomRulesRequest
+) -> CustomRulesResponse:
+    record = set_session_custom_rules(
+        session_id=session_id,
+        rules=request.rules,
+        space_name=request.space_name,
+    )
+    return CustomRulesResponse(
+        session_id=record.session_id,
+        space_name=record.custom_space_name,
+        rules=record.custom_rules,
+        rule_count=len(record.custom_rules),
+    )
+
+
+@router.get("/sessions/{session_id}/custom-rules", response_model=CustomRulesResponse)
+async def get_custom_rules_endpoint(session_id: str) -> CustomRulesResponse:
+    sid = session_id.strip()
+    record = get_session_record(sid)
+    if record is None:
+        return CustomRulesResponse(session_id=sid, space_name=None, rules=[], rule_count=0)
+    return CustomRulesResponse(
+        session_id=record.session_id,
+        space_name=record.custom_space_name,
+        rules=record.custom_rules,
+        rule_count=len(record.custom_rules),
+    )
+
+
+@router.delete("/sessions/{session_id}/custom-rules")
+async def delete_custom_rules_endpoint(session_id: str) -> dict[str, bool]:
+    return {"deleted": clear_session_custom_rules(session_id)}
 
 
 @router.get("/meta/regions", response_model=RegionMetaResponse)

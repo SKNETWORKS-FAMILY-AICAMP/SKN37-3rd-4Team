@@ -18,6 +18,8 @@ class ChatRequest(BaseModel):
     facility: str | None = Field(default=None, description="내부 시설명 (예: 본사_오피스)")
     session_id: str | None = Field(default=None, description="멀티턴 맥락 유지를 위한 세션 ID")
     history: list[ChatTurn] = Field(default_factory=list, description="이전 대화 턴 목록 (선택)")
+    custom_space_name: str | None = Field(default=None, description="사용자 공간명 (예: 우리 아파트, OO빌라)")
+    custom_rules: list[str] = Field(default_factory=list, description="사용자 등록 건물·아파트 자체 배출 규칙")
 
     @field_validator("query")
     @classmethod
@@ -27,13 +29,25 @@ class ChatRequest(BaseModel):
             raise ValueError("질문(query)은 공백만으로 구성될 수 없습니다.")
         return stripped
 
-    @field_validator("region", "facility", "session_id")
+    @field_validator("region", "facility", "session_id", "custom_space_name")
     @classmethod
     def normalize_optional_str(cls, value: str | None) -> str | None:
         if value is None:
             return None
         stripped = value.strip()
         return stripped or None
+
+    @field_validator("custom_rules")
+    @classmethod
+    def normalize_custom_rules(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for raw in value:
+            line = str(raw or "").strip()
+            if line and line not in cleaned:
+                cleaned.append(line[:500])
+            if len(cleaned) >= 20:
+                break
+        return cleaned
 
 
 class ParsedQuery(BaseModel):

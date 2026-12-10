@@ -221,9 +221,24 @@ async def generate_answer_node(state: AgentState) -> dict:
     )
     variant_notice = _build_ambiguous_variant_notice(state.get("user_query", ""), chunks)
 
+    custom_rules = state.get("custom_rules") or []
+    custom_space_name = (state.get("custom_space_name") or "").strip()
+    custom_space_label = custom_space_name or "사용자 지정 공간"
+    custom_rule_title = f"사용자 등록 공간 규칙 ({custom_space_label})"
+    if custom_rules:
+        rules_lines = "\n".join(f"  - {rule}" for rule in custom_rules)
+        custom_rules_block = (
+            f"- doc_id: USER_CUSTOM_RULE | title: {custom_rule_title} | source_type: user_custom_rule\n"
+            f"  안내: 질문과 관련된 경우 아래 사용자 공간 규칙을 우선 반영해 local_or_facility_note 및 steps에 함께 안내하세요.\n"
+            f"{rules_lines}"
+        )
+    else:
+        custom_rules_block = "없음"
+
     user_prompt = (
         f"[사용자 질문]\n{state['user_query']}\n\n"
         f"[검색된 근거 문서]\n" + ("\n".join(context_blocks) if context_blocks else "없음") + "\n\n"
+        f"[사용자 등록 공간 규칙 (최우선 참고)]\n{custom_rules_block}\n\n"
         f"[MCP 조회 결과]\n{mcp_block}\n\n"
         f"[구조화 가격 조회 결과]\n{price_block}\n\n"
         f"[동명·조건 충돌 되묻기 안내]\n{variant_notice}"
@@ -282,6 +297,14 @@ async def generate_answer_node(state: AgentState) -> dict:
 
     # 검색된 실제 문서 ID 화이트리스트 검증 (환각 doc_id 차단)
     valid_map = {c.doc_id: c for c in chunks}
+    extra_valid_cits: dict[str, Citation] = {}
+    if custom_rules:
+        extra_valid_cits["USER_CUSTOM_RULE"] = Citation(
+            doc_id="USER_CUSTOM_RULE",
+            title=custom_rule_title,
+            source_type="user_custom_rule",
+        )
+
     verified_citations: list[Citation] = []
     seen_doc_ids: set[str] = set()
 
@@ -296,6 +319,9 @@ async def generate_answer_node(state: AgentState) -> dict:
                 )
             )
             seen_doc_ids.add(src.doc_id)
+        elif cit.doc_id in extra_valid_cits and cit.doc_id not in seen_doc_ids:
+            verified_citations.append(extra_valid_cits[cit.doc_id])
+            seen_doc_ids.add(cit.doc_id)
 
     if not verified_citations and chunks:
         top = chunks[0]
