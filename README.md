@@ -98,7 +98,7 @@ uvicorn src.main:app --reload
 # 대화형 CLI 실행 (서버 기동 후 별도 터미널)
 python scripts/chat_cli.py
 
-# 전체 단위·통합 테스트 실행 (43 passed)
+# 전체 단위·통합 테스트 실행 (70 passed)
 python -m pytest tests -v
 
 # 노드별 응답 속도 프로파일링
