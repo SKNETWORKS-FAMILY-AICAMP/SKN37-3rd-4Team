@@ -36,6 +36,8 @@ async def evidence_guard_node(state: AgentState) -> dict:
     retry_count = state.get("retry_count", 0)
     parsed = state.get("parsed_query")
     item_hint = parsed.item if parsed and getattr(parsed, "item", None) else state["user_query"]
+    custom_rules = state.get("custom_rules") or []
+    custom_space_name = (state.get("custom_space_name") or "").strip()
 
     min_score = getattr(settings, "min_relevance_score", 0.30)
     fast_pass_score = getattr(settings, "fast_guard_pass_score", 0.60)
@@ -50,7 +52,7 @@ async def evidence_guard_node(state: AgentState) -> dict:
             ),
         }
 
-    if not chunks or chunks[0].score < min_score:
+    if (not chunks or chunks[0].score < min_score) and not custom_rules:
         return {
             "retry_count": retry_count + 1,
             "evidence_check": EvidenceCheckResult(
@@ -60,7 +62,7 @@ async def evidence_guard_node(state: AgentState) -> dict:
             ),
         }
 
-    if bool(getattr(settings, "use_fast_guard", True)) and chunks[0].score >= fast_pass_score:
+    if bool(getattr(settings, "use_fast_guard", True)) and chunks and chunks[0].score >= fast_pass_score:
         return {
             "evidence_check": EvidenceCheckResult(
                 is_sufficient=True,
@@ -71,9 +73,16 @@ async def evidence_guard_node(state: AgentState) -> dict:
 
     client = get_async_openai_client()
     prompts = load_prompts()
-    context_text = "\n\n".join(
-        [f"[{c.doc_id}] ({c.source_type}, region={c.region}) {c.content[:250]}" for c in chunks]
-    )
+    context_parts = [
+        f"[{c.doc_id}] ({c.source_type}, region={c.region}) {c.content[:250]}" for c in chunks
+    ]
+    if custom_rules:
+        space_label = custom_space_name or "사용자 지정 공간"
+        rules_text = "\n".join(f"- {r}" for r in custom_rules)
+        context_parts.append(
+            f"[USER_CUSTOM_RULE] (user_custom_rule, space={space_label})\n{rules_text}"
+        )
+    context_text = "\n\n".join(context_parts)
 
     completion = await client.beta.chat.completions.parse(
         model=settings.base_llm_model,

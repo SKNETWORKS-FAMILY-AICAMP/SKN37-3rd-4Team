@@ -30,6 +30,8 @@ class SessionRecord:
     session_id: str
     region: str | None = None
     facility: str | None = None
+    custom_space_name: str | None = None
+    custom_rules: list[str] = field(default_factory=list)
     turns: list[ChatTurn] = field(default_factory=list)
 
 
@@ -114,20 +116,57 @@ def _merge_clarification_query(
     return reply
 
 
-def resolve_turn_context(request: ChatRequest) -> tuple[str, str, str]:
-    """요청의 session_id / history를 바탕으로 실제 워크플로우에 전달할 (query, region, facility)를 결정합니다."""
+def set_session_custom_rules(
+    session_id: str,
+    rules: list[str],
+    space_name: str | None = None,
+) -> SessionRecord:
+    record = _get_or_create_record(session_id.strip())
+    record.custom_rules = list(rules)
+    record.custom_space_name = (space_name or "").strip() or None
+    return record
+
+
+def clear_session_custom_rules(session_id: str) -> bool:
+    record = _SESSIONS.get(session_id.strip())
+    if record is None:
+        return False
+    had_rules = bool(record.custom_rules or record.custom_space_name)
+    record.custom_rules = []
+    record.custom_space_name = None
+    return had_rules
+
+
+def resolve_turn_context(request: ChatRequest) -> tuple[str, str, str, str, list[str]]:
+    """요청의 session_id / history를 바탕으로 (query, region, facility, custom_space_name, custom_rules)를 결정합니다."""
     session_id = (request.session_id or "").strip() or None
     record = _SESSIONS.get(session_id) if session_id else None
 
     effective_region = request.region if request.region is not None else (record.region if record else None)
     effective_facility = request.facility if request.facility is not None else (record.facility if record else None)
+    effective_space_name = (
+        request.custom_space_name
+        if request.custom_space_name is not None
+        else (record.custom_space_name if record else None)
+    )
+    effective_custom_rules = (
+        list(request.custom_rules)
+        if request.custom_rules
+        else (list(record.custom_rules) if record else [])
+    )
 
     turns: list[ChatTurn] = list(request.history) if request.history else (list(record.turns) if record else [])
     last_user = next((t for t in reversed(turns) if t.role == "user"), None)
     last_assistant = next((t for t in reversed(turns) if t.role == "assistant"), None)
 
     effective_query = _merge_clarification_query(request.query, last_user, last_assistant)
-    return effective_query, (effective_region or ""), (effective_facility or "")
+    return (
+        effective_query,
+        (effective_region or ""),
+        (effective_facility or ""),
+        (effective_space_name or ""),
+        effective_custom_rules,
+    )
 
 
 def record_session_turn(
@@ -136,6 +175,8 @@ def record_session_turn(
     region: str | None,
     facility: str | None,
     answer: FinalAnswer,
+    custom_space_name: str | None = None,
+    custom_rules: list[str] | None = None,
 ) -> None:
     sid = (session_id or "").strip()
     if not sid:
@@ -145,6 +186,10 @@ def record_session_turn(
         record.region = None if region == "전국" else region
     if facility:
         record.facility = None if facility == "공통" else facility
+    if custom_space_name:
+        record.custom_space_name = custom_space_name
+    if custom_rules:
+        record.custom_rules = list(custom_rules)
 
     summary_text = " ".join(answer.steps[:2]) if answer.steps else " ".join(answer.warnings[:1])
     record.turns.append(ChatTurn(role="user", content=raw_query.strip()))

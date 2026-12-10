@@ -103,8 +103,42 @@ class PriceFiltersResponse(BaseModel):
     items: list[str] = Field(default_factory=list)
 
 
+class CustomRulesRequest(BaseModel):
+    space_name: str | None = Field(default=None, description="공간명 (예: OO아파트 101동, 우리 매장)")
+    rules: list[str] = Field(default_factory=list, description="규칙 문장 리스트")
+    raw_text: str | None = Field(default=None, description="줄바꿈으로 구분된 공지 원문 (rules 대신 입력 가능)")
+
+    @model_validator(mode="after")
+    def build_normalized_rules(self) -> CustomRulesRequest:
+        merged: list[str] = []
+        candidates = list(self.rules)
+        if self.raw_text:
+            candidates.extend(self.raw_text.splitlines())
+        for item in candidates:
+            cleaned = str(item or "").strip().lstrip("-*• ").strip()
+            if cleaned and cleaned not in merged:
+                merged.append(cleaned[:500])
+            if len(merged) >= 20:
+                break
+        if not merged:
+            raise ValueError("rules 또는 raw_text에 최소 1개 이상의 규칙을 입력해야 합니다.")
+        self.rules = merged
+        if self.space_name is not None:
+            self.space_name = self.space_name.strip() or None
+        return self
+
+
+class CustomRulesResponse(BaseModel):
+    session_id: str
+    space_name: str | None = None
+    rules: list[str] = Field(default_factory=list)
+    rule_count: int = 0
+
+
 class SessionHistoryResponse(BaseModel):
     session_id: str
     region: str | None = None
     facility: str | None = None
+    custom_space_name: str | None = None
+    custom_rules: list[str] = Field(default_factory=list)
     turns: list[ChatTurn] = Field(default_factory=list)
