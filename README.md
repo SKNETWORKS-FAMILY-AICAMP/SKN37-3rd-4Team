@@ -79,6 +79,9 @@ python scripts/ingest_chroma.py --chroma-dir data/chroma_db_v2 --collection wast
   data/processed/recycling_dict_docs.json
 
 # 3) 종량제봉투·납부필증·대형폐기물 가격 검토본 생성 및 검증
+#    종량제봉투는 중복 분류 → 재분류 결과를 먼저 만들어야 검토본을 생성할 수 있음
+python scripts/classify_price_duplicates.py
+python scripts/reclassify_garbage_bag_duplicates.py
 python scripts/build_garbage_bag_price_review.py
 python scripts/validate_garbage_bag_price_review.py
 python scripts/build_payment_certificate_price_review.py
