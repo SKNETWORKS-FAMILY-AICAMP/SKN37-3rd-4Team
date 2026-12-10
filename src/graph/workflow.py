@@ -9,6 +9,7 @@ from src.graph.nodes.mcp_node import mcp_tool_node
 from src.graph.nodes.parse_node import parse_query_node
 from src.graph.nodes.price_node import price_lookup_node
 from src.graph.nodes.retrieve_node import retrieve_docs_node
+from src.graph.nodes.clarify_node import ask_clarify_node
 from src.graph.state import AgentState
 
 
@@ -22,16 +23,18 @@ def build_workflow():
     workflow.add_node("evidence_guard", evidence_guard_node)
     workflow.add_node("generate_answer", generate_answer_node)
     workflow.add_node("fallback_answer", fallback_answer_node)
+    workflow.add_node("ask_clarify", ask_clarify_node)
 
     workflow.set_conditional_entry_point(
         route_entry_intent,
         {
             "price_lookup": "price_lookup",
+            "ask_clarify": "ask_clarify",
             "parse_query": "parse_query",
         },
     )
     workflow.add_edge("price_lookup", END)
-    workflow.add_edge("parse_query", "retrieve_docs")
+    workflow.add_edge("ask_clarify", END)
 
     workflow.add_conditional_edges(
         "retrieve_docs",
@@ -55,5 +58,6 @@ def build_workflow():
 
     workflow.add_edge("generate_answer", END)
     workflow.add_edge("fallback_answer", END)
+    workflow.add_edge("parse_query", "retrieve_docs")
 
     return workflow.compile()
