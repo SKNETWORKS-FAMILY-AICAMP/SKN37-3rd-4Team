@@ -25,6 +25,9 @@ env/
 # 3. 벡터 DB / 가공 데이터 / 대용량 파일
 # ==========================================
 data/chroma_db/
+data/chroma_db_clean/
+data/chroma_db_v2/
+data/chroma_check/
 data/processed/
 *.sqlite
 *.sqlite3
