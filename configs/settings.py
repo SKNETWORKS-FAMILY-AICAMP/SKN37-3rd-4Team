@@ -9,8 +9,8 @@ class Settings(BaseSettings):
     )
 
     openai_api_key: str = ""
-    base_llm_model: str = "gpt-5-nano"
-    finetuned_parser_model: str = "gpt-5-nano"
+    base_llm_model: str = "gpt-6-luna"
+    finetuned_parser_model: str = "gpt-6-luna"
     finetuned_generator_model: str = "gpt-4o-mini"
     embedding_model: str = "text-embedding-3-small"
 

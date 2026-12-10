@@ -1,7 +1,7 @@
 [project]
 name = "recycling-rag-agent"
 version = "0.1.0"
-description = "분리수거 품목별 안내 RAG 기반 LLM 질의응답 시스템 (gpt-5-nano, Chroma DB, LangGraph, Pydantic, MCP, Fine-Tuning)"
+description = "분리수거 품목별 안내 RAG 기반 LLM 질의응답 시스템 (gpt-6-luna, Chroma DB, LangGraph, Pydantic, MCP, Fine-Tuning)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -17,6 +17,7 @@ dependencies = [
     "pyyaml>=6.0.2",
     "python-dotenv>=1.0.1",
     "pymupdf>=1.24.0",
+    "pypdf>=4.0.0",      # ← 추가: build_env_guide_docs.py 에서 사용
     "pandas>=2.2.0",
 ]
 

@@ -24,6 +24,11 @@ METADATA_STR_KEYS = (
     "facility",
     "zone_name",
     "data_date",
+    "material",      # ← 추가: 마크 재질 (PP, OTHER 등) - 재질 필터용
+    "mark_text",     # ← 추가: 마크 글자 (플라스틱, 비닐류 등)
+    "mark_color",    # ← 추가: 마크 색
+    "source_url",    # ← 추가: 원본 출처 링크
+    "date",          # ← 추가: Q&A 작성일
 )
 
 

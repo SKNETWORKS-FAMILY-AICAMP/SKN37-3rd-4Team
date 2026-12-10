@@ -73,4 +73,5 @@ async def evaluate_cases(eval_path: Path) -> None:
 
 if __name__ == "__main__":
     default_eval = ROOT_DIR / "data" / "fine_tuning" / "eval_cases.json"
-    asyncio.run(evaluate_cases(default_eval))
+    eval_path = Path(sys.argv[1]) if len(sys.argv) > 1 else default_eval
+    asyncio.run(evaluate_cases(eval_path))
