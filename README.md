@@ -16,7 +16,7 @@ LLM을 연동한 **내·외부 문서 기반 분리배출 질의응답 + 지자�
 ## 2. 디렉터리 구조
 
 ```text
-SKN_3RD_Project/
+SKN37-3rd-4Team/
 ├── configs/                 # settings.py(환경 설정), prompts.yaml(시스템 프롬프트)
 ├── data/
 │   ├── raw/                 # 원천 데이터 (internal, external, price — 절대 수정 금지)
@@ -35,7 +35,7 @@ SKN_3RD_Project/
 │   ├── rag/                 # Chroma 검색·지역 매칭·리랭킹·마크 표
 │   ├── schemas/             # Pydantic 입출력 계약 및 프론트엔드 API 스키마 (frontend.py 등)
 │   └── services/            # 정형 가격 조회, 세션·커스텀 규칙(session_store.py), 메타(ui_metadata.py)
-├── tests/                   # pytest 단위·통합 테스트 (77건)
+├── tests/                   # pytest 단위·통합 테스트 (79건)
 └── ui/                      # 서비스 UI (별도 개발 진행 중)
 ```
 
@@ -102,7 +102,7 @@ uvicorn src.main:app --reload
 # 대화형 CLI 실행 (서버 기동 후 별도 터미널)
 python scripts/chat_cli.py
 
-# 전체 단위·통합 테스트 실행 (77 passed)
+# 전체 단위·통합 테스트 실행 (79 passed)
 python -m pytest tests -v
 
 # 노드별 응답 속도 프로파일링
