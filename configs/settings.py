@@ -9,8 +9,8 @@ class Settings(BaseSettings):
     )
 
     openai_api_key: str = ""
-    base_llm_model: str = "gpt-6-luna"
-    finetuned_parser_model: str = "gpt-6-luna"
+    base_llm_model: str = "gpt-4o-mini"
+    finetuned_parser_model: str = "gpt-4o-mini"
     finetuned_generator_model: str = "gpt-4o-mini"
     embedding_model: str = "text-embedding-3-small"
 
@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     mcp_server_script: str = "./mcp_server/server.py"
     mcp_server_transport: str = "stdio"
+    mcp_use_inprocess: bool = True
 
     top_k_docs: int = 5
     min_relevance_score: float = 0.20

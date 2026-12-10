@@ -7,6 +7,7 @@ from src.rag.vector_store import embed_query_text, get_chroma_collection
 from src.schemas.retrieval import RetrievedChunk
 
 _SIDO_PREFIXES = (
+    "전남광주통합특별시",
     "서울특별시",
     "부산광역시",
     "대구광역시",
@@ -17,14 +18,28 @@ _SIDO_PREFIXES = (
     "세종특별자치시",
     "경기도",
     "강원특별자치도",
+    "강원도",
     "충청북도",
     "충청남도",
     "전북특별자치도",
+    "전라북도",
     "전라남도",
     "경상북도",
     "경상남도",
     "제주특별자치도",
 )
+
+_BUSINESS_QUERY_CUES = ("영업", "영업장", "업소", "식당", "횟집", "카페", "커피전문점", "화훼업소", "사업장")
+_BUSINESS_DOC_CUES = ("영업용", "업소용", "음식점", "수산물 취급업소", "커피전문점", "화훼업소", "사업장")
+_SPECIAL_BAG_QUERY_CUES = ("특수봉투", "특수규격마대", "특수마대", "불연성", "집수리", "고양이 모래", "도자기")
+_MATERIAL_CODE_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9])(HDPE|LDPE|OTHER|PET|PP|PS)(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_MATERIAL_ALIAS_TOKENS = {"아더": "OTHER", "피피": "PP"}
+_MARK_CUE_WORDS = ("표시", "마크", "재질", "기호")
+_BUBBLE_ALIAS_TERMS = ("뽁뽁", "에어캡", "단열시트")
+_BUBBLE_VARIANT_DOC_IDS = ["QA_031", "QA_033", "DICT_0106", "ENV_PDF_P25_Q03"]
 
 
 def _normalize_text(value: str | None) -> str:
@@ -175,6 +190,64 @@ def _fetch_region_candidates(
     return candidates[:limit]
 
 
+def _extract_material_codes(query_text: str) -> list[str]:
+    found: list[str] = []
+    for match in _MATERIAL_CODE_PATTERN.finditer(query_text or ""):
+        code = match.group(1).upper()
+        if code not in found:
+            found.append(code)
+    for alias, code in _MATERIAL_ALIAS_TOKENS.items():
+        if alias in (query_text or "") and code not in found:
+            found.append(code)
+    return found
+
+
+def _fetch_material_candidates(
+    collection: Any, materials: list[str], base_sim: float
+) -> list[tuple[str, dict[str, Any], float]]:
+    if not materials:
+        return []
+    candidates: list[tuple[str, dict[str, Any], float]] = []
+    seen_ids: set[str] = set()
+    for mat in materials:
+        try:
+            res = collection.get(
+                where={"material": mat},
+                include=["documents", "metadatas"],
+            )
+            for doc, meta in zip(res.get("documents") or [], res.get("metadatas") or []):
+                if not doc or not meta:
+                    continue
+                doc_id = str(meta.get("doc_id", ""))
+                if doc_id and doc_id in seen_ids:
+                    continue
+                if doc_id:
+                    seen_ids.add(doc_id)
+                candidates.append((doc, meta, base_sim))
+        except Exception:
+            continue
+    return candidates
+
+
+def _fetch_alias_candidates(
+    collection: Any, query_text: str
+) -> list[tuple[str, dict[str, Any], float]]:
+    if not any(term in (query_text or "") for term in _BUBBLE_ALIAS_TERMS):
+        return []
+    try:
+        res = collection.get(
+            ids=_BUBBLE_VARIANT_DOC_IDS,
+            include=["documents", "metadatas"],
+        )
+        return [
+            (doc, meta, 0.58)
+            for doc, meta in zip(res.get("documents") or [], res.get("metadatas") or [])
+            if doc and meta
+        ]
+    except Exception:
+        return []
+
+
 def _replace_lowest_non_protected(
     selected: list[RetrievedChunk],
     replacement: RetrievedChunk,
@@ -220,12 +293,17 @@ def retrieve_guidelines(
     facility: str = "공통",
     top_k: int = 4,
     is_retry: bool = False,
+    precomputed_embedding: list[float] | None = None,
 ) -> list[RetrievedChunk]:
     collection = get_chroma_collection()
     if collection.count() == 0:
         return []
 
-    query_embedding = embed_query_text(query_text)
+    query_embedding = (
+        precomputed_embedding
+        if precomputed_embedding is not None
+        else embed_query_text(query_text)
+    )
     n_candidates = min(max(top_k * 3, 12), collection.count())
     results = collection.query(
         query_embeddings=[query_embedding],
@@ -257,14 +335,37 @@ def retrieve_guidelines(
             seen_doc_ids.add(doc_id)
         candidate_pool.append((doc, meta, base_sim))
 
+    target_materials = _extract_material_codes(query_text)
+    has_mark_cue = any(cue in query_text for cue in _MARK_CUE_WORDS)
+    mat_base_sim = 0.62 if has_mark_cue else 0.50
+    for doc, meta, base_sim in _fetch_material_candidates(collection, target_materials, mat_base_sim):
+        doc_id = str(meta.get("doc_id", ""))
+        if doc_id and doc_id in seen_doc_ids:
+            continue
+        if doc_id:
+            seen_doc_ids.add(doc_id)
+        candidate_pool.append((doc, meta, base_sim))
+
+    for doc, meta, base_sim in _fetch_alias_candidates(collection, query_text):
+        doc_id = str(meta.get("doc_id", ""))
+        if doc_id and doc_id in seen_doc_ids:
+            continue
+        if doc_id:
+            seen_doc_ids.add(doc_id)
+        candidate_pool.append((doc, meta, base_sim))
+
     query_tokens = _tokenize_keywords(query_text)
+    is_business_query = any(cue in query_text for cue in _BUSINESS_QUERY_CUES)
+    is_special_bag_query = any(cue in query_text for cue in _SPECIAL_BAG_QUERY_CUES)
     chunks: list[RetrievedChunk] = []
 
     for doc, meta, similarity in candidate_pool:
         context_bonus = 0.0
         match_level = _region_match_level(meta, region)
         facility_matched = bool(
-            facility and facility != "공통" and meta.get("facility") == facility
+            facility
+            and facility not in {"공통", "없음", "미지정"}
+            and (meta.get("facility") == facility or meta.get("zone_name") == facility)
         )
 
         if not is_retry:
@@ -282,14 +383,24 @@ def retrieve_guidelines(
             elif match_level == 1:
                 context_bonus += 0.04
 
-        haystack = (
-            f"{meta.get('title', '')} {meta.get('item_name', '')} "
-            f"{meta.get('category', '')} {doc}"
-        ).lower()
+        if is_business_query and any(cue in doc for cue in _BUSINESS_DOC_CUES):
+            context_bonus += 0.12
+        if is_special_bag_query and meta.get("source_type") == "external_special_waste":
+            context_bonus += 0.06
+        if target_materials and str(meta.get("material", "")).upper() in target_materials:
+            context_bonus += 0.30 if has_mark_cue else 0.18
+
+        title_item_text = f"{meta.get('title', '')} {meta.get('item_name', '')}".lower()
+        haystack = f"{title_item_text} {meta.get('category', '')} {doc}".lower()
         matched_tokens = [tok for tok in query_tokens if tok in haystack]
         keyword_bonus = min(0.18, 0.06 * len(matched_tokens))
+        title_match_bonus = (
+            0.10
+            if any(tok in title_item_text for tok in query_tokens if tok not in {"상자", "용기", "봉투", "쓰레기"})
+            else 0.0
+        )
 
-        total_score = round(min(1.0, similarity + context_bonus + keyword_bonus), 4)
+        total_score = round(min(1.0, similarity + context_bonus + keyword_bonus + title_match_bonus), 4)
 
         chunks.append(
             RetrievedChunk(
