@@ -242,7 +242,7 @@
   {
     "id": "MARK-EVAL-01",
     "category": "external_mark",
-    "query": "PP 마크 어떻게 버려?",
+    "query": "PP 마크 있는 플라스틱 용기 어떻게 버려?",
     "region": null,
     "facility": null,
     "expected_category_keywords": [],
@@ -309,6 +309,18 @@
     "must_cite": [
       "MARK_018"
     ],
+    "should_fallback": false
+  },
+  {
+    "id": "CLARIFY-EVAL-01",
+    "category": "clarify",
+    "query": "PP 마크 어떻게 버려?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [
+      "추가 정보 필요"
+    ],
+    "must_cite": [],
     "should_fallback": false
   }
 ]

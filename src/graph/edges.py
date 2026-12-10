@@ -2,14 +2,19 @@ from __future__ import annotations
 
 from configs.settings import settings
 from src.graph.state import AgentState
+from src.graph.nodes.clarify_node import materials_to_clarify
 from src.services.price_lookup import is_price_query
 
 MAX_RETRIES = getattr(settings, "max_retrieve_retries", 1)
 
 
 def route_entry_intent(state: AgentState) -> str:
-    if is_price_query(state.get("user_query", "")):
+    query = state.get("user_query", "")
+    if is_price_query(query):
         return "price_lookup"
+    # 재질 코드만 있고 분류를 밝히지 않은 마크 질문은 검색 전에 되묻는다
+    if materials_to_clarify(query):
+        return "ask_clarify"
     return "parse_query"
 
 
