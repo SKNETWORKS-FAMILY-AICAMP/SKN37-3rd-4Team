@@ -27,6 +27,8 @@ import chromadb
 DB_PATH = "data/chroma_db_v2"
 COLLECTION_NAME = "waste_rules_v2"
 MARK_COUNT = 25   # MARK_001 ~ MARK_025
+# 재질 코드가 아닌 표시 (별표 비고 4: 부속은 종량제, 몸체는 원래 마크대로 → 되물을 필요 없음)
+NON_MATERIAL_LABELS = {"종량제 배출"}
 
 # ── 별명 표 ──────────────────────────────
 # 질문 속 별명 → 재질 코드
@@ -85,8 +87,8 @@ def load_mark_table(collection):
     table = {}
     for meta in result["metadatas"]:
         material = meta.get("material")
-        # 재질 코드가 없는 마크(예: 도포·첩합)는 비교할 수 없으니 뺀다
-        if material is None:
+        # 재질 코드가 없는 마크(예: 도포·첩합)와 재질이 아닌 표시(예: 종량제 배출)는 뺀다
+        if material is None or material in NON_MATERIAL_LABELS:
             continue
         table.setdefault(material, set()).add(meta.get("mark_text"))
     return table
