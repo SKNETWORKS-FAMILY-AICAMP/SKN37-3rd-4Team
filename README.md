@@ -1,13 +1,13 @@
 # SKN37-3rd-4Team | 분리배출 RAG 및 폐기물 처리 비용 안내 챗봇
 
-LLM을 연동한 **내·외부 문서 기반 분리배출 질의응답 + 지자체 종량제봉투·납부필증 가격 조회** 시스템입니다.
+LLM을 연동한 **내·외부 문서 기반 분리배출 질의응답 + 지자체 종량제봉투·납부필증·대형폐기물 수수료 조회** 시스템입니다.
 
 ---
 
 ## 1. 주요 기능 및 설계 특징
 - **환각 방지 RAG 파이프라인**: LangGraph(`parse_query → retrieve_docs → mcp_tools → evidence_guard → generate_answer / fallback_answer`)를 통해 검색 근거(`doc_id`) 기반 인용만 허용하고, 근거 부족·OOD 질의는 안전 폴백으로 차단합니다.
 - **내·외부 7종 지식 통합 (`1,397건`)**: 내부 시설 규정(`12건`), 전국 지자체 배출 규칙(`222건`), 환경부 가이드라인(`66건`), 앱 Q&A(`100건`), 분리배출 표시 마크(`25건`), 특수폐기물 처리기준(`86건`), 분리배출 품목 사전(`886건`)을 ChromaDB(`waste_rules_v2`)에 통합했습니다.
-- **정형 가격 조회 분리 (`price_lookup.py`)**: 종량제봉투(`667원본행 → 607후보행`) 및 납부필증(`342원본행 → 309후보행`) 가격은 벡터 검색 대신 무결성 검증을 통과한 구조화 CSV에서 정확히 조회하며, 가격 충돌·미확정 지역은 임의 추정 없이 안내합니다.
+- **정형 가격·수수료 조회 분리 (`price_lookup.py`)**: 종량제봉투(`667원본행 → 607후보행`), 납부필증(`342원본행 → 309후보행`), 대형폐기물 수수료(`23,499원본행 → 22,100후보행`)는 벡터 검색 대신 무결성 검증을 통과한 구조화 CSV에서 정확히 조회하며, 가격 충돌·미확정 지역은 임의 추정 없이 안내합니다.
 - **MCP 도구 연동**: 지역·시설별 수거함 정보 및 가격 조회 도구를 MCP 서버(`mcp_server/server.py`)로 제공합니다.
 
 ---
@@ -32,8 +32,8 @@ SKN_3RD_Project/
 │   ├── graph/               # LangGraph 워크플로우, 상태, 조건부 라우팅, 노드
 │   ├── rag/                 # Chroma 검색·지역 매칭·리랭킹
 │   ├── schemas/             # Pydantic 입출력 계약 스키마
-│   └── services/            # 종량제봉투·납부필증 구조화 가격 조회
-├── tests/                   # pytest 단위·통합 테스트 (26건)
+│   └── services/            # 종량제봉투·납부필증·대형폐기물 구조화 가격 조회
+├── tests/                   # pytest 단위·통합 테스트 (37건)
 └── ui/                      # 서비스 UI (별도 개발 진행 중)
 ```
 
@@ -77,11 +77,13 @@ python scripts/ingest_chroma.py --chroma-dir data/chroma_db_v2 --collection wast
   data/processed/special_waste_docs.json `
   data/processed/recycling_dict_docs.json
 
-# 3) 종량제봉투·납부필증 가격 검토본 생성 및 검증
+# 3) 종량제봉투·납부필증·대형폐기물 가격 검토본 생성 및 검증
 python scripts/build_garbage_bag_price_review.py
 python scripts/validate_garbage_bag_price_review.py
 python scripts/build_payment_certificate_price_review.py
 python scripts/validate_payment_certificate_price_review.py
+python scripts/build_large_waste_fee_review.py
+python scripts/validate_large_waste_fee_review.py
 ```
 
 ---
@@ -95,7 +97,7 @@ uvicorn src.main:app --reload
 # 대화형 CLI 실행 (서버 기동 후 별도 터미널)
 python scripts/chat_cli.py
 
-# 전체 단위·통합 테스트 실행 (26 passed)
+# 전체 단위·통합 테스트 실행 (37 passed)
 python -m pytest tests -v
 
 # 노드별 응답 속도 프로파일링

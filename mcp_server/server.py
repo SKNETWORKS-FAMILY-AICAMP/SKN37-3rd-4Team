@@ -9,6 +9,7 @@ from mcp_server.tools.collection_points import lookup_collection_point
 from mcp_server.tools.local_rules import lookup_local_rule
 from mcp_server.tools.price_lookup import (
     lookup_garbage_bag_price,
+    lookup_large_waste_fee,
     lookup_payment_certificate_price,
 )
 
@@ -37,6 +38,12 @@ def get_garbage_bag_price(query: str, region: str = "") -> dict:
 def get_payment_certificate_price(query: str, region: str = "") -> dict:
     """정제된 납부필증 가격 데이터에서 지역·사용대상·유형·용량별 가격을 조회합니다."""
     return lookup_payment_certificate_price(query=query, region=region)
+
+
+@mcp.tool()
+def get_large_waste_fee(query: str, region: str = "") -> dict:
+    """정제된 대형폐기물 수수료 데이터에서 지역·품목·규격별 수거 수수료를 조회합니다."""
+    return lookup_large_waste_fee(query=query, region=region)
 
 
 if __name__ == "__main__":

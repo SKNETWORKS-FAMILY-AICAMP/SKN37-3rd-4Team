@@ -21,3 +21,12 @@ def lookup_payment_certificate_price(query: str, region: str = "") -> dict[str, 
         user_region=region or None,
         domain_override="납부필증",
     ).to_dict()
+
+
+def lookup_large_waste_fee(query: str, region: str = "") -> dict[str, Any]:
+    """정제된 대형폐기물 서비스 후보 CSV에서 지역·품목·규격별 수거 수수료를 조회합니다."""
+    return lookup_price(
+        query=query,
+        user_region=region or None,
+        domain_override="대형폐기물",
+    ).to_dict()

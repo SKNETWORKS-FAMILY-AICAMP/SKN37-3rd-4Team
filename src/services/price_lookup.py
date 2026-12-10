@@ -30,6 +30,8 @@ GARBAGE_CANDIDATES_PATH = PROCESSED_PRICE_DIR / "garbage_bag_prices_service_cand
 GARBAGE_REVIEWED_PATH = PROCESSED_PRICE_DIR / "garbage_bag_prices_reviewed.csv"
 PAYMENT_CANDIDATES_PATH = PROCESSED_PRICE_DIR / "payment_certificate_prices_service_candidates.csv"
 PAYMENT_REVIEWED_PATH = PROCESSED_PRICE_DIR / "payment_certificate_prices_reviewed.csv"
+LARGE_WASTE_CANDIDATES_PATH = PROCESSED_PRICE_DIR / "large_waste_fees_service_candidates.csv"
+LARGE_WASTE_REVIEWED_PATH = PROCESSED_PRICE_DIR / "large_waste_fees_reviewed.csv"
 
 GARBAGE_CONDITION_COLS = [
     "종량제봉투종류",
@@ -41,6 +43,12 @@ GARBAGE_CONDITION_COLS = [
 PAYMENT_CONDITION_COLS = [
     "납부필증사용대상",
     "납부필증유형",
+]
+
+LARGE_WASTE_CONDITION_COLS = [
+    "대형폐기물구분명",
+    "대형폐기물명",
+    "대형폐기물규격",
 ]
 
 SIDO_ALIASES: dict[str, set[str]] = {
@@ -100,6 +108,7 @@ PRICE_INTENT_KEYWORDS = (
     "금액",
     "단가",
     "판매가",
+    "수수료",
     "몇원",
     "몇 원",
 )
@@ -119,7 +128,77 @@ PRICE_TARGET_KEYWORDS = (
     "납부필증",
     "전용용기",
     "스티커",
+    "대형폐기물",
+    "대형 폐기물",
 )
+
+LARGE_WASTE_ITEM_HINTS = (
+    "장롱",
+    "옷장",
+    "침대",
+    "매트리스",
+    "소파",
+    "쇼파",
+    "책상",
+    "의자",
+    "식탁",
+    "탁자",
+    "문틀",
+    "서랍장",
+    "화장대",
+    "장식장",
+    "냉장고",
+    "세탁기",
+    "에어컨",
+    "자전거",
+    "런닝머신",
+    "러닝머신",
+    "피아노",
+    "욕조",
+    "수족관",
+)
+
+LARGE_WASTE_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "옷장": ("장롱", "옷장"),
+    "장롱": ("장롱", "옷장"),
+    "쇼파": ("소파", "쇼파"),
+    "소파": ("소파", "쇼파"),
+    "테이블": ("탁자", "테이블"),
+    "탁자": ("탁자", "테이블"),
+    "티비": ("텔레비전", "TV", "티비"),
+    "tv": ("텔레비전", "TV"),
+    "런닝머신": ("러닝머신", "런닝머신"),
+}
+
+_LARGE_WASTE_STOPWORDS = {
+    "대형폐기물",
+    "대형",
+    "폐기물",
+    "수거수수료",
+    "수거",
+    "수수료",
+    "스티커",
+    "가격",
+    "얼마",
+    "얼마야",
+    "얼마에요",
+    "얼마예요",
+    "얼마인가요",
+    "비용",
+    "요금",
+    "금액",
+    "알려줘",
+    "알려주세요",
+    "문의",
+    "버리는데",
+    "버릴때",
+    "버리는",
+    "배출",
+    "처리",
+    "가구류",
+    "가전제품류",
+    "생활용품류",
+}
 
 DISPOSAL_QUESTION_CUES = (
     "버려야",
@@ -148,7 +227,7 @@ class PriceLookupResult:
         "capacity_not_positive",
         "not_found",
     ]
-    domain: Literal["종량제봉투", "납부필증"]
+    domain: Literal["종량제봉투", "납부필증", "대형폐기물"]
     message: str
     region: str | None = None
     conditions: dict[str, str] = field(default_factory=dict)
@@ -203,20 +282,27 @@ def load_price_datasets() -> dict[str, dict[str, pd.DataFrame]]:
             "candidates": _read_csv(PAYMENT_CANDIDATES_PATH),
             "reviewed": _read_csv(PAYMENT_REVIEWED_PATH),
         },
+        "대형폐기물": {
+            "candidates": _read_csv(LARGE_WASTE_CANDIDATES_PATH),
+            "reviewed": _read_csv(LARGE_WASTE_REVIEWED_PATH),
+        },
     }
 
 
 def is_price_query(query: str) -> bool:
-    """질문이 종량제봉투·납부필증 가격/비용을 묻는 구조화 조회 대상인지 판별합니다."""
+    """질문이 종량제봉투·납부필증·대형폐기물 가격/수수료를 묻는 구조화 조회 대상인지 판별합니다."""
     text = (query or "").strip()
     if not text:
+        return False
+    if any(non_price in text for non_price in ("어디서 사", "어디에 내", "신고 방법", "신청 방법")):
         return False
     has_price_kw = any(kw in text for kw in PRICE_INTENT_KEYWORDS)
     if not has_price_kw:
         return False
     has_target_kw = any(kw in text for kw in PRICE_TARGET_KEYWORDS)
+    has_large_item = any(item in text.lower() for item in LARGE_WASTE_ITEM_HINTS)
     has_capacity = bool(CAPACITY_PATTERN.search(text))
-    return has_price_kw and (has_target_kw or has_capacity)
+    return has_price_kw and (has_target_kw or has_large_item or has_capacity)
 
 
 def is_hybrid_disposal_and_price_query(query: str) -> bool:
@@ -227,11 +313,20 @@ def is_hybrid_disposal_and_price_query(query: str) -> bool:
     return any(cue in text for cue in DISPOSAL_QUESTION_CUES)
 
 
-def detect_price_domain(query: str) -> Literal["종량제봉투", "납부필증"]:
-    """질문 대상이 납부필증인지 종량제봉투인지 판별합니다."""
+def detect_price_domain(query: str) -> Literal["종량제봉투", "납부필증", "대형폐기물"]:
+    """질문 대상이 종량제봉투·납부필증·대형폐기물 중 무엇인지 판별합니다."""
     text = query or ""
-    if any(tok in text for tok in ("납부필증", "전용용기", "스티커", "플라스틱칩")):
+    if any(tok in text for tok in ("납부필증", "전용용기", "플라스틱칩")):
         return "납부필증"
+    if "음식물" in text and "스티커" in text:
+        return "납부필증"
+    if any(tok in text for tok in ("종량제", "봉투", "마대")):
+        return "종량제봉투"
+    if (
+        any(tok in text for tok in ("대형폐기물", "대형 폐기물", "수수료", "스티커"))
+        or any(item in text.lower() for item in LARGE_WASTE_ITEM_HINTS)
+    ):
+        return "대형폐기물"
     return "종량제봉투"
 
 
@@ -449,15 +544,246 @@ def _collect_distinct_options(
     return options
 
 
+def _extract_large_waste_tokens(
+    query: str, target_sido: str, target_sigungu: str
+) -> list[str]:
+    """질문에서 지역·가격 불용어를 제거하고 대형폐기물 품목·규격 핵심 토큰을 추출합니다."""
+    text = query or ""
+    for rem in (target_sido, target_sigungu, target_sigungu[:-1] if len(target_sigungu) >= 3 else ""):
+        if rem:
+            text = text.replace(rem, " ")
+    for alias in sorted(SIDO_ALIASES.keys(), key=len, reverse=True):
+        text = text.replace(alias, " ")
+
+    raw_tokens = re.findall(r"[가-힣A-Za-z0-9]+", text)
+    tokens: list[str] = []
+    for tok in raw_tokens:
+        stripped = re.sub(r"(에서|으로|은|는|이|가|을|를|의|에|도)$", "", tok)
+        cand = stripped if len(stripped) >= 2 else tok
+        if not cand or cand in _LARGE_WASTE_STOPWORDS:
+            continue
+        if len(cand) == 1 and not cand.isdigit():
+            continue
+        if cand not in tokens:
+            tokens.append(cand)
+    return tokens
+
+
+def _match_large_waste_rows(df: pd.DataFrame, tokens: list[str]) -> pd.DataFrame:
+    """대형폐기물명·규격·구분명에서 품목/규격 토큰과 일치하는 행을 단계적으로 좁힙니다."""
+    if df.empty or not tokens:
+        return df.iloc[0:0]
+
+    names = df["대형폐기물명"].astype(str).str.strip()
+    specs = df["대형폐기물규격"].astype(str).str.strip()
+    norm_names = names.str.replace(r"\s+", "", regex=True).str.lower()
+    norm_specs = specs.str.replace(r"\s+", "", regex=True).str.lower()
+
+    # 1) 품목명 정확 일치 우선 (예: '문틀', '의자', '장롱')
+    exact_mask = pd.Series(False, index=df.index)
+    for tok in tokens:
+        variants = LARGE_WASTE_SYNONYMS.get(tok.lower(), (tok,))
+        for v in variants:
+            v_norm = re.sub(r"\s+", "", v).lower()
+            exact_mask |= norm_names == v_norm
+            exact_mask |= norm_names.str.contains(rf"(?:^|[/(]){re.escape(v_norm)}(?:$|[)/])", regex=True)
+
+    matched = df[exact_mask] if exact_mask.any() else df.iloc[0:0]
+
+    # 2) 정확 일치가 없으면 품목명 부분 일치 (양방향: '문틀' in '나무문틀' 또는 '장롱' in '장롱(옷장)') 및 규격 직접 일치
+    if matched.empty:
+        sub_mask = pd.Series(False, index=df.index)
+        for tok in tokens:
+            variants = LARGE_WASTE_SYNONYMS.get(tok.lower(), (tok,))
+            for v in variants:
+                v_norm = re.sub(r"\s+", "", v).lower()
+                if len(v_norm) >= 2:
+                    sub_mask |= norm_names.str.contains(re.escape(v_norm), regex=False)
+                    sub_mask |= norm_names.apply(lambda nm: len(nm) >= 2 and nm in v_norm)
+                    sub_mask |= norm_specs.str.contains(re.escape(v_norm), regex=False)
+        matched = df[sub_mask] if sub_mask.any() else df.iloc[0:0]
+
+    if matched.empty:
+        return matched
+
+    # 3) 나머지 토큰(예: '환자용', '1인용', '60cm', '라텍스')으로 규격·구분 세부 필터링
+    combined_detail = (
+        matched["대형폐기물명"].astype(str)
+        + " "
+        + matched["대형폐기물구분명"].astype(str)
+        + " "
+        + matched["대형폐기물규격"].astype(str)
+    ).str.lower()
+
+    refined = matched
+    for tok in tokens:
+        variants = LARGE_WASTE_SYNONYMS.get(tok.lower(), (tok,))
+        tok_mask = pd.Series(False, index=refined.index)
+        for v in variants:
+            tok_mask |= combined_detail.loc[refined.index].str.contains(
+                re.escape(v.lower()), regex=False
+            )
+        if tok_mask.any():
+            refined = refined[tok_mask]
+    return refined
+
+
+def _lookup_large_waste_fee(
+    query: str, user_region: str | None = None
+) -> PriceLookupResult:
+    """정제된 대형폐기물 수수료 CSV에서 지역·품목·규격별 수거 수수료를 조회합니다."""
+    domain: Literal["대형폐기물"] = "대형폐기물"
+    datasets = load_price_datasets()[domain]
+    cand_df = datasets["candidates"]
+    rev_df = datasets["reviewed"]
+
+    region_pairs, has_region_hint = _extract_region_candidates(rev_df, query, user_region)
+    if not region_pairs:
+        if has_region_hint:
+            return PriceLookupResult(
+                status="not_found",
+                domain=domain,
+                message=(
+                    "현재 확보된 대형폐기물 수수료 자료(143개 시·군·구)에서는 입력하신 지역의 정보를 찾을 수 없습니다. "
+                    "시·도 및 시·군·구 명칭을 확인하시거나 관할 지자체에 문의해 주세요."
+                ),
+            )
+        return PriceLookupResult(
+            status="needs_clarification",
+            domain=domain,
+            clarification_questions=[
+                "조회하려는 지역(시·도 및 시·군·구, 예: 서울특별시 관악구)과 대형폐기물 품목을 알려주세요."
+            ],
+            message="대형폐기물 수수료는 지자체마다 다르므로 시·도와 시·군·구 및 품목을 함께 알려주세요.",
+        )
+
+    if len(region_pairs) > 1:
+        region_labels = [_format_region_label(sd, sg) for sd, sg in region_pairs]
+        return PriceLookupResult(
+            status="needs_clarification",
+            domain=domain,
+            clarification_questions=[f"어느 지역인지 선택해 주세요: {', '.join(region_labels)}"],
+            message=(
+                f"동일한 지역명이 여러 시·도에 존재합니다({', '.join(region_labels)}). "
+                "정확한 시·도와 시·군·구를 알려주세요."
+            ),
+        )
+
+    target_sido, target_sigungu = region_pairs[0]
+    region_label = _format_region_label(target_sido, target_sigungu)
+
+    region_cand = cand_df[
+        (cand_df["시도명"].str.strip() == target_sido)
+        & (cand_df["시군구명"].str.strip() == target_sigungu)
+    ]
+    region_rev = rev_df[
+        (rev_df["시도명"].str.strip() == target_sido)
+        & (rev_df["시군구명"].str.strip() == target_sigungu)
+    ]
+
+    item_tokens = _extract_large_waste_tokens(query, target_sido, target_sigungu)
+    if not item_tokens:
+        cats = sorted({c for c in region_cand["대형폐기물구분명"].tolist() if c})
+        return PriceLookupResult(
+            status="needs_clarification",
+            domain=domain,
+            region=region_label,
+            clarification_questions=[
+                f"조회할 대형폐기물 품목명과 규격(크기)을 알려주세요. (등록 구분: {', '.join(cats)})"
+            ],
+            trust_status="품목 미지정 (추가 정보 필요)",
+            message=f"{region_label}의 대형폐기물 수수료를 조회하려면 구체적인 품목명과 규격을 알려주세요.",
+        )
+
+    matched_cand = _match_large_waste_rows(region_cand, item_tokens)
+    matched_rev = _match_large_waste_rows(region_rev, item_tokens)
+
+    if matched_cand.empty:
+        if not matched_rev.empty:
+            statuses = sorted(set(matched_rev["검토상태"].tolist()))
+            providers = sorted({p.strip() for p in matched_rev["제공기관명"] if p.strip()})
+            dates = sorted({d.strip() for d in matched_rev["데이터기준일자"] if d.strip()})
+            return PriceLookupResult(
+                status="unavailable_excluded",
+                domain=domain,
+                region=region_label,
+                data_date=" / ".join(dates) if dates else None,
+                provider_name=" / ".join(providers) if providers else None,
+                trust_status=f"조회 제외 ({', '.join(statuses)})",
+                message=(
+                    f"현재 확보된 자료에서 {region_label}의 해당 대형폐기물 수수료는 "
+                    f"[{', '.join(statuses)}] 상태로 검증이 완료되지 않아 안내할 수 없습니다. 관할 지자체에 확인해 주세요."
+                ),
+            )
+        return PriceLookupResult(
+            status="not_found",
+            domain=domain,
+            region=region_label,
+            message=f"현재 확보된 자료에서 {region_label}의 '{' '.join(item_tokens)}' 대형폐기물 수수료를 찾지 못했습니다. 관할 지자체에 확인해 주세요.",
+        )
+
+    # 동일 조건에 충돌 행이 공존하면서 1건만 남은 경우 포함해 복수 후보/충돌 안내
+    if len(matched_cand) > 1 or len(matched_rev) > len(matched_cand):
+        options = []
+        for _, r in matched_cand.iterrows():
+            fee_num = int(float(r["수수료"]))
+            fee_str = "무료 (0원)" if r["유무료여부"].strip() == "무료" else f"{fee_num:,}원"
+            opts = _describe_conditions(r, LARGE_WASTE_CONDITION_COLS)
+            opts["수수료"] = fee_str
+            options.append(opts)
+        return PriceLookupResult(
+            status="needs_clarification",
+            domain=domain,
+            region=region_label,
+            available_options=options,
+            clarification_questions=[
+                "품목·규격(크기/인용/재질)을 더 구체적으로 선택해 주세요."
+            ],
+            trust_status="복수 품목·규격 존재 (추가 정보 필요)",
+            message=f"{region_label}에는 '{' '.join(item_tokens)}' 관련 대형폐기물 규격별 수수료가 여러 건 등록되어 있습니다. 아래 규격 중 해당하는 조건을 알려주세요.",
+        )
+
+    row = matched_cand.iloc[0]
+    fee_val = int(float(row["수수료"]))
+    ym = row["유무료여부"].strip()
+    row_no = int(row["원본행번호_검토용"])
+    row_conds = _describe_conditions(row, LARGE_WASTE_CONDITION_COLS)
+    spec_label = row_conds["대형폐기물규격"] or row_conds["대형폐기물명"]
+    fee_text = "무료 (0원)" if ym == "무료" else f"{fee_val:,}원"
+    trust_label = f"검증 완료 ({row['검토상태']} / {ym} · 서비스 조회 허용)"
+
+    return PriceLookupResult(
+        status="found",
+        domain=domain,
+        region=region_label,
+        conditions=row_conds,
+        prices={spec_label: fee_val},
+        data_date=row["데이터기준일자"].strip(),
+        provider_name=row["제공기관명"].strip(),
+        provider_code=row["제공기관코드"].strip(),
+        department_name=row["관리기관명"].strip(),
+        department_phone="",
+        trust_status=trust_label,
+        source_row_number=row_no,
+        message=(
+            f"{region_label} 대형폐기물({row_conds['대형폐기물명']} / {spec_label}) 수수료: {fee_text} "
+            f"(기준일: {row['데이터기준일자'].strip()}, 제공기관: {row['제공기관명'].strip()})"
+        ),
+    )
+
+
 def lookup_price(
     query: str,
     user_region: str | None = None,
-    domain_override: Literal["종량제봉투", "납부필증"] | None = None,
+    domain_override: Literal["종량제봉투", "납부필증", "대형폐기물"] | None = None,
 ) -> PriceLookupResult:
     """
-    종량제봉투 또는 납부필증 가격을 구조화된 정제 CSV에서 조회합니다.
+    종량제봉투, 납부필증 또는 대형폐기물 수수료를 구조화된 정제 CSV에서 조회합니다.
     """
     domain = domain_override or detect_price_domain(query)
+    if domain == "대형폐기물":
+        return _lookup_large_waste_fee(query=query, user_region=user_region)
+
     datasets = load_price_datasets()[domain]
     cand_df = datasets["candidates"]
     rev_df = datasets["reviewed"]
@@ -709,11 +1035,29 @@ def format_price_result_as_final_answer(result: PriceLookupResult) -> FinalAnswe
         item_label += f" {result.requested_capacity}"
 
     if result.status == "found":
-        price_lines = [f"{cap}: {price:,}원" for cap, price in result.prices.items()]
+        if result.domain == "대형폐기물":
+            price_lines = [
+                f"{cap}: {'무료 (0원)' if (price == 0 and '무료' in (result.trust_status or '')) else f'{price:,}원'}"
+                for cap, price in result.prices.items()
+            ]
+            warnings = [
+                "대형폐기물은 지자체별 사전 배출 신고 및 수수료 납부(스티커 부착 또는 신고필증 번호 기재)가 필요합니다.",
+                "실제 적용 규격·수수료 변동 여부는 관할 지자체 안내 기준을 함께 확인해 주세요.",
+            ]
+        else:
+            price_lines = [f"{cap}: {price:,}원" for cap, price in result.prices.items()]
+            warnings = [
+                "표기된 0원 또는 미기재 용량은 무료를 뜻하지 않으며 미판매·미제공일 수 있습니다.",
+                "실제 판매처·재고 여부는 관할 지자체 안내 기준을 함께 확인해 주세요.",
+            ]
         dept_info = (
-            f" / 담당부서: {result.department_name}({result.department_phone})"
-            if result.department_name
-            else ""
+            f" / 담당기관: {result.department_name}"
+            if result.department_name and not result.department_phone
+            else (
+                f" / 담당부서: {result.department_name}({result.department_phone})"
+                if result.department_name
+                else ""
+            )
         )
         note = (
             f"지역: {result.region} | 조건: {cond_text} | "
@@ -721,15 +1065,12 @@ def format_price_result_as_final_answer(result: PriceLookupResult) -> FinalAnswe
             f"제공기관: {result.provider_name}({result.provider_code}){dept_info} | "
             f"신뢰 상태: {result.trust_status}"
         )
-        prefix = "GB" if result.domain == "종량제봉투" else "PC"
+        prefix = {"종량제봉투": "GB", "납부필증": "PC", "대형폐기물": "LW"}[result.domain]
         return FinalAnswer(
             item=item_label,
             disposal_category=f"가격 조회 ({result.domain})",
             steps=price_lines,
-            warnings=[
-                "표기된 0원 또는 미기재 용량은 무료를 뜻하지 않으며 미판매·미제공일 수 있습니다.",
-                "실제 판매처·재고 여부는 관할 지자체 안내 기준을 함께 확인해 주세요.",
-            ],
+            warnings=warnings,
             local_or_facility_note=note,
             citations=[
                 Citation(
@@ -744,11 +1085,16 @@ def format_price_result_as_final_answer(result: PriceLookupResult) -> FinalAnswe
     if result.status == "needs_clarification":
         steps = [result.message]
         for idx, opt in enumerate(result.available_options[:8], start=1):
-            caps = ", ".join(opt.get("보유용량", []))
             desc = " / ".join(
-                f"{k}={v}" for k, v in opt.items() if k != "보유용량" and v
+                f"{k}={v}"
+                for k, v in opt.items()
+                if k not in {"보유용량", "수수료"} and v
             )
-            steps.append(f"선택 가능 {idx}: {desc} (등록 용량: {caps})")
+            if "수수료" in opt:
+                steps.append(f"선택 가능 {idx}: {desc} (수수료: {opt['수수료']})")
+            else:
+                caps = ", ".join(opt.get("보유용량", []))
+                steps.append(f"선택 가능 {idx}: {desc} (등록 용량: {caps})")
         if len(result.available_options) > 8:
             steps.append(f"외 {len(result.available_options) - 8}개 조건이 더 있습니다.")
 
