@@ -1,0 +1,314 @@
+[
+  {
+    "id": "QA-EVAL-01",
+    "category": "external_qa",
+    "query": "테이프크리너 리필은 종이류로 버려도 돼?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_002"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-02",
+    "category": "external_qa",
+    "query": "하드커버 책 표지 버리는 곳 어디야?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_005"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-03",
+    "category": "external_qa",
+    "query": "우유팩 씻고 말려서 펼쳐 버려도 돼?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_011"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-04",
+    "category": "external_qa",
+    "query": "투명페트병 라벨 벗기면 끈적한 게 남는데 이대로 버려도 돼?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_016"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-05",
+    "category": "external_qa",
+    "query": "눈썰매도 플라스틱으로 버려야 해?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_021"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-06",
+    "category": "external_qa",
+    "query": "플라스틱 거름망에 곰팡이 있는데 일반쓰레기로 버려도 돼?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_022"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-07",
+    "category": "external_qa",
+    "query": "창문에 붙이는 단열 시트 비닐로 버려도 돼?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_031"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-08",
+    "category": "external_qa",
+    "query": "반투명 비닐봉투도 비닐류에 버려도 돼?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_037"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-09",
+    "category": "external_qa",
+    "query": "무늬 있는 스티로폼 접시도 스티로폼으로 버려도 돼?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_039"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-10",
+    "category": "external_qa",
+    "query": "실내등 유리 커버 버리는 법?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_042"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-11",
+    "category": "external_qa",
+    "query": "오일 묻은 후드 필터 어디에 버려요?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_048"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-12",
+    "category": "external_qa",
+    "query": "전기밥솥 속 솥은 어떻게 버려?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_049"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-13",
+    "category": "external_qa",
+    "query": "가방·신발 살 때 받았던 더스트백 어떻게 버려?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_059"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-14",
+    "category": "external_qa",
+    "query": "낡은 롤러스케이트 어디다 버려?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_061"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-15",
+    "category": "external_qa",
+    "query": "충전식 초음파 렌즈세척기 버리는 법?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_062"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-16",
+    "category": "external_qa",
+    "query": "로봇청소기 배터리 버리는 법?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_068"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-17",
+    "category": "external_qa",
+    "query": "그을린 음식도 음식물쓰레기에 버려도 돼?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_072"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-18",
+    "category": "external_qa",
+    "query": "안에 알맹이 남은 밤에 곰팡이 났는데 버려도 될까?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_081"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-19",
+    "category": "external_qa",
+    "query": "은세척제 남은 액체, 버려도 돼?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_082"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "QA-EVAL-20",
+    "category": "external_qa",
+    "query": "마네킹 머리도 종량제 봉투로 버려도 돼?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "QA_085"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "MARK-EVAL-01",
+    "category": "external_mark",
+    "query": "PP 마크 어떻게 버려?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "MARK_006"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "MARK-EVAL-02",
+    "category": "external_mark",
+    "query": "플라스틱 OTHER 표시 있는 용기는 어떻게 버려?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "MARK_008"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "MARK-EVAL-03",
+    "category": "external_mark",
+    "query": "과자봉지에 비닐류 PP라고 적혀 있어. 어떻게 버려?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "MARK_013"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "MARK-EVAL-04",
+    "category": "external_mark",
+    "query": "빨간색 분리배출 마크는 뭐야?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "MARK_025"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "MARK-EVAL-05",
+    "category": "external_mark",
+    "query": "멸균팩 표시 있는 우유팩 어떻게 버려?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "MARK_022"
+    ],
+    "should_fallback": false
+  },
+  {
+    "id": "MARK-EVAL-06",
+    "category": "external_mark",
+    "query": "캔류 알루미늄 마크 붙은 캔은?",
+    "region": null,
+    "facility": null,
+    "expected_category_keywords": [],
+    "must_cite": [
+      "MARK_018"
+    ],
+    "should_fallback": false
+  }
+]

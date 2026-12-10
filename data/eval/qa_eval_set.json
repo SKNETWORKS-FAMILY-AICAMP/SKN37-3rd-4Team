@@ -1,0 +1,162 @@
+[
+  {
+    "answer_doc_id": "QA_002",
+    "item_name": "테이프크리너 리필종이",
+    "category": "종이·종이컵",
+    "original_question": "테이프크리너 리필종이는 종이류로 버려야 하나요?",
+    "query": "테이프크리너 리필은 종이류로 버려도 돼?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_005",
+    "item_name": "양장본",
+    "category": "종이·종이컵",
+    "original_question": "양장본 책 표지는 어떻게 버려야 하나요?",
+    "query": "하드커버 책 표지 버리는 곳 어디야?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_011",
+    "item_name": "우유팩 세척 후 배출 방법",
+    "category": "종이팩",
+    "original_question": "우유팩을 씻고 말린 후 펼쳐서 배출해야 하나요?",
+    "query": "우유팩 씻고 말려서 펼쳐 버려도 돼?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_016",
+    "item_name": "무색페트병 라벨 제거 후 접착부분",
+    "category": "무색페트병",
+    "original_question": "무색페트병에 라벨을 제거하면 끈끈한 접착제가 남아있는데 무색페트병으로 버려도 되나요?",
+    "query": "투명페트병 라벨 벗기면 끈적한 게 남는데 이대로 버려도 돼?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_021",
+    "item_name": "눈썰매",
+    "category": "플라스틱류",
+    "original_question": "플라스틱 눈썰매는 플라스틱으로 배출하나요?",
+    "query": "눈썰매도 플라스틱으로 버려야 해?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_022",
+    "item_name": "싱크대 거름망",
+    "category": "플라스틱류",
+    "original_question": "플라스틱 재질의 곰팡이가 있는 싱크대 거름망은 일반쓰레기로 버려야 하나요?",
+    "query": "플라스틱 거름망에 곰팡이 있는데 일반쓰레기로 버려도 돼?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_031",
+    "item_name": "단열시트",
+    "category": "비닐류",
+    "original_question": "뽁뽁이 단열시트는 비닐류에 버리면 되나요?",
+    "query": "창문에 붙이는 단열 시트 비닐로 버려도 돼?",
+    "reviewed": false
+  },
+  {
+    "answer_doc_id": "QA_037",
+    "item_name": "반투명 비닐봉투",
+    "category": "비닐류",
+    "original_question": "반투명 비닐봉투도 비닐류에 버리면 되나요?",
+    "query": "반투명 비닐봉투도 비닐류에 버려도 돼?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_039",
+    "item_name": "무늬가 있는 스티로폼",
+    "category": "발포합성수지",
+    "original_question": "스티로폼 접시 중 무늬가 있는 용기는 스티로폼으로 버려도 되나요?",
+    "query": "무늬 있는 스티로폼 접시도 스티로폼으로 버려도 돼?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_042",
+    "item_name": "유리 조명등",
+    "category": "유리·유리병",
+    "original_question": "실내 조명등으로 쓰이는 유리 덮개는 어떻게 버려야 할까요?",
+    "query": "실내등 유리 커버 버리는 법?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_048",
+    "item_name": "후드필터",
+    "category": "금속류",
+    "original_question": "기름낀 후드필터는 어떻게 버려야 하나요?",
+    "query": "오일 묻은 후드 필터 어디에 버려요?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_049",
+    "item_name": "전기밥솥 내솥",
+    "category": "금속류",
+    "original_question": "전기밥솥 안에 들어있는 내솥은 어떻게 버려야 하나요?",
+    "query": "전기밥솥 속 솥은 어떻게 버려?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_059",
+    "item_name": "더스트백",
+    "category": "의류·잡화",
+    "original_question": "가방, 신발 구입시 포장되어 있는 더스트백은 어떻게 버려야 하나요?",
+    "query": "가방·신발 살 때 받았던 더스트백 어떻게 버려?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_061",
+    "item_name": "스케이트",
+    "category": "의류·잡화",
+    "original_question": "낡은 스케이트는 어떻게 버려야 하나요?",
+    "query": "낡은 롤러스케이트 어디다 버려?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_062",
+    "item_name": "초음파 렌즈세척기",
+    "category": "전기전자제품",
+    "original_question": "충전식 초음파 렌즈세척기는 어떻게 버려야 하나요?",
+    "query": "충전식 초음파 렌즈세척기 버리는 법?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_068",
+    "item_name": "로봇청소기 배터리",
+    "category": "전기전자제품",
+    "original_question": "로봇청소기 배터리는 어떻게 버려야 하나요?",
+    "query": "로봇청소기 배터리 버리는 법?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_072",
+    "item_name": "탄 음식",
+    "category": "음식물",
+    "original_question": "탄 음식도 음식물쓰레기로 버려도 되나요?",
+    "query": "그을린 음식도 음식물쓰레기에 버려도 돼?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_081",
+    "item_name": "밤",
+    "category": "음식물",
+    "original_question": "알맹이가 있는 밤에 곰팡이가 생겼는데 어떻게 버려야 하나요?",
+    "query": "안에 알맹이 남은 밤에 곰팡이 났는데 버려도 될까?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_082",
+    "item_name": "은 세척제",
+    "category": "기타",
+    "original_question": "액체가 남아있은 오래된 은 세척제는 어떻게 버려야 하나요?",
+    "query": "은세척제 남은 액체, 버려도 돼?",
+    "reviewed": true
+  },
+  {
+    "answer_doc_id": "QA_085",
+    "item_name": "두상 마네킹",
+    "category": "기타",
+    "original_question": "두상 마네킹은 종량제봉투로 배출하면 되나요?",
+    "query": "마네킹 머리도 종량제 봉투로 버려도 돼?",
+    "reviewed": true
+  }
+]
