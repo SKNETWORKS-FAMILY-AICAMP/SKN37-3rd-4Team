@@ -1,0 +1,7 @@
+{
+  "status": "permission_denied_403",
+  "model": "gpt-4o-mini",
+  "training_file_id": "file-98nbgvNhMmk9L57M6wp2zD",
+  "validation_file_id": "file-Wkh9Mk5r96bWap3J1KtrK2",
+  "error": "Error code: 403 - OpenAI is winding down the fine-tuning platform and your organization is no longer able to create new fine-tuning training jobs. Learn more https://developers.openai.com/api/docs/deprecations#update-to-openais-self-serve-fine-tuning"
+}

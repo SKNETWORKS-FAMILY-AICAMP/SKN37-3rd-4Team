@@ -1,0 +1,35 @@
+from __future__ import annotations
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class ChatRequest(BaseModel):
+    query: str = Field(..., min_length=1, description="사용자 분리수거 질문")
+    region: str | None = Field(default=None, description="지자체명 (예: 서초구)")
+    facility: str | None = Field(default=None, description="내부 시설명 (예: 본사_오피스)")
+
+    @field_validator("query")
+    @classmethod
+    def validate_non_blank_query(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("질문(query)은 공백만으로 구성될 수 없습니다.")
+        return stripped
+
+    @field_validator("region", "facility")
+    @classmethod
+    def normalize_optional_str(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+
+class ParsedQuery(BaseModel):
+    item: str = Field(..., description="배출하려는 핵심 품목명")
+    material: str = Field(default="미상", description="추정 재질 (플라스틱, 종이, 유리, 캔, 복합 등)")
+    condition: str = Field(default="일반", description="오염, 파손, 내용물 잔존 등 상태 조건")
+    region: str = Field(default="전국", description="적용 지역")
+    facility: str = Field(default="공통", description="적용 내부 시설명")
+    needs_mcp: bool = Field(default=False, description="배출 요일이나 수거함 위치 등 MCP 조회 필요 여부")
+    search_keywords: list[str] = Field(default_factory=list, description="RAG 검색 보강 키워드")
