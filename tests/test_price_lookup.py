@@ -158,3 +158,33 @@ def test_chat_endpoint_routes_price_query_end_to_end():
     conflict_data = conflict_resp.json()
     assert conflict_data["is_fallback"] is True
     assert conflict_data["steps"] == []
+
+
+def test_explicit_missing_sigungu_never_falls_back_to_other_sido_cities():
+    # 대형폐기물: 군포시는 데이터셋 미등록 -> 경기도 내 타 시·군·구 목록으로 되묻지 않고 not_found 반환
+    lw = lookup_price("군포시에서 소파를 버리는데 드는 비용이 얼마야", user_region="경기도 군포시")
+    assert lw.status == "not_found"
+    assert lw.region == "경기도 군포시"
+    assert "군포시" in lw.message
+
+    lw_query_only = lookup_price("군포시에서 소파를 버리는데 드는 비용이 얼마야")
+    assert lw_query_only.status == "not_found"
+    assert lw_query_only.region == "군포시"
+
+    # 납부필증: 부천시는 납부필증 데이터 미등록 -> not_found 반환
+    pc = lookup_price("납부필증 20L 가격 얼마야?", user_region="경기도 부천시")
+    assert pc.status == "not_found"
+    assert pc.region == "경기도 부천시"
+    assert "부천시" in pc.message
+
+    # 종량제봉투: 명시된 시·군·구가 미등록인 경우에도 타 시·군·구 되묻기 대신 not_found 반환
+    gb = lookup_price("종량제봉투 20L 가격 얼마야?", user_region="경기도 미등록시")
+    assert gb.status == "not_found"
+    assert gb.region == "경기도 미등록시"
+
+    # 음식물쓰레기 비용 질의 인식 및 조회 검증
+    assert is_price_query("음식물쓰레기 버리는 비용 얼마야?") is True
+    food = lookup_price("음식물쓰레기 버리는 비용 얼마야?", user_region="경기도 군포시")
+    assert food.status == "found"
+    assert food.domain == "종량제봉투"
+    assert food.prices["5ℓ"] == 250

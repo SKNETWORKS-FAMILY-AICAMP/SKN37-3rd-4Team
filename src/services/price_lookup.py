@@ -116,6 +116,9 @@ PRICE_INTENT_KEYWORDS = (
 PRICE_TARGET_KEYWORDS = (
     "종량제",
     "쓰레기봉투",
+    "음식물쓰레기",
+    "음식물 쓰레기",
+    "음식물",
     "음식물봉투",
     "규격봉투",
     "재사용봉투",
@@ -387,6 +390,67 @@ def _extract_sido_candidates(text: str) -> set[str]:
     return found
 
 
+@lru_cache(maxsize=1)
+def _all_known_sigungus() -> list[str]:
+    """가격 3종 데이터와 시군구 배출 규칙에 등록된 전국 시·군·구 명칭 목록을 반환합니다."""
+    import json
+
+    names: set[str] = set()
+    try:
+        for dom_ds in load_price_datasets().values():
+            rev = dom_ds.get("reviewed")
+            if rev is not None and "시군구명" in rev.columns:
+                for sg in rev["시군구명"].tolist():
+                    cleaned = str(sg).strip()
+                    if cleaned and cleaned != "없음" and cleaned not in SIDO_ALIASES:
+                        names.add(cleaned)
+    except Exception:
+        pass
+
+    sigungu_json = PROJECT_ROOT / "data" / "processed" / "sigungu_waste_rules.json"
+    if sigungu_json.exists():
+        try:
+            for item in json.loads(sigungu_json.read_text(encoding="utf-8")):
+                cleaned = str(item.get("sigungu") or "").strip()
+                if cleaned and cleaned not in {"없음", "공통", "전국"} and cleaned not in SIDO_ALIASES:
+                    names.add(cleaned)
+        except Exception:
+            pass
+    return sorted(names, key=len, reverse=True)
+
+
+def _match_sigungus_in_text(combined_text: str, unique_sigungus: list[str]) -> list[str]:
+    """문자열 경계를 고려해 텍스트 내 전체 시·군·구 명칭을 추출합니다."""
+    matched: list[str] = []
+    for sg in unique_sigungus:
+        if sg in combined_text:
+            idx = combined_text.find(sg)
+            before_char = combined_text[idx - 1] if idx > 0 else ""
+            if len(sg) == 2 and before_char and "가" <= before_char <= "힣":
+                prefix_is_sido = any(combined_text[:idx].endswith(a) for a in SIDO_ALIASES)
+                if not prefix_is_sido:
+                    continue
+            matched.append(sg)
+    return matched
+
+
+def _describe_requested_region(query: str, user_region: str | None) -> str:
+    """조회 실패 안내 시 사용자가 요청한 지역명을 보기 좋게 정리합니다."""
+    hint = (user_region or "").strip()
+    if hint and hint != "전국":
+        return hint
+    combined = f"{hint} {query or ''}".strip()
+    sidos = sorted(_extract_sido_candidates(combined))
+    sigungus = _match_sigungus_in_text(combined, _all_known_sigungus())
+    if sidos and sigungus:
+        return f"{sidos[0]} {sigungus[0]}"
+    if sigungus:
+        return sigungus[0]
+    if sidos:
+        return sidos[0]
+    return ""
+
+
 def _extract_region_candidates(
     reviewed_df: pd.DataFrame, query: str, user_region: str | None
 ) -> tuple[list[tuple[str, str]], bool]:
@@ -411,24 +475,19 @@ def _extract_region_candidates(
 
     # 1) 시군구명 직접 매칭 (긴 이름 우선, 예: '서구' vs '강서구')
     unique_sigungus = sorted({sg for _, sg in all_pairs if sg and sg != "없음"}, key=len, reverse=True)
-    matched_sigungus: list[str] = []
-
-    # 짧은 접미사(구/군/시) 제거 매칭 시 오탐을 막기 위해 우선 전체 시군구명 매칭
-    for sg in unique_sigungus:
-        if sg in combined_text:
-            # '서구'가 '강서구'/'달서구'/'유성구' 부분 문자열로 잘못 잡히지 않도록 체크
-            idx = combined_text.find(sg)
-            before_char = combined_text[idx - 1] if idx > 0 else ""
-            if len(sg) == 2 and before_char and "가" <= before_char <= "힣":
-                # 앞 글자가 공백/조사 경계가 아니면(예: '강서구' 안의 '서구') 스킵
-                # 단, '서울서구'처럼 시도명 바로 뒤인 경우는 허용
-                prefix_is_sido = any(combined_text[:idx].endswith(a) for a in SIDO_ALIASES)
-                if not prefix_is_sido:
-                    continue
-            matched_sigungus.append(sg)
+    matched_sigungus = _match_sigungus_in_text(combined_text, unique_sigungus)
 
     # 전체명 매칭이 없으면 접미사('시', '군', '구') 제외한 2글자 이상 지역명 매칭 시도 (예: '관악', '수원', '김포')
     if not matched_sigungus:
+        # 단, 다른 도메인/전국 목록에 존재하는 시군구명(예: '군포시')이 명시된 경우는 해당 데이터셋 미등록으로 판단
+        explicit_known = _match_sigungus_in_text(combined_text, _all_known_sigungus())
+        hint_has_sigungu = any(
+            tok.endswith(("시", "군", "구")) and tok not in SIDO_ALIASES
+            for tok in region_hint.split()
+        )
+        if explicit_known or hint_has_sigungu:
+            return [], True
+
         for sg in unique_sigungus:
             stem = sg[:-1] if sg.endswith(("시", "군", "구")) and len(sg) >= 3 else ""
             if not stem:
@@ -457,6 +516,14 @@ def _extract_region_candidates(
                 # 시도가 명시되었는데 해당 시도에는 그 시군구명이 없는 경우
                 return [], True
         return pairs, True
+
+    # 명시적 어간(예: '군포')이 타 데이터셋의 시·군·구와 일치하면 시·도 전체 후보로 오인하지 않음
+    for known_sg in _all_known_sigungus():
+        stem = known_sg[:-1] if known_sg.endswith(("시", "군", "구")) and len(known_sg) >= 3 else ""
+        if not stem or stem in SIDO_ALIASES:
+            continue
+        if re.search(rf"(?<![가-힣]){re.escape(stem)}(?![가-힣])", combined_text):
+            return [], True
 
     # 2) 시군구명 없이 세종·광주 등 '없음' 지역 포함 시도만 지정된 경우
     if sido_filter:
@@ -712,12 +779,15 @@ def _lookup_large_waste_fee(
     region_pairs, has_region_hint = _extract_region_candidates(rev_df, query, user_region)
     if not region_pairs:
         if has_region_hint:
+            requested_label = _describe_requested_region(query, user_region)
             return PriceLookupResult(
                 status="not_found",
                 domain=domain,
+                region=requested_label or None,
                 message=(
-                    "현재 확보된 대형폐기물 수수료 자료(143개 시·군·구)에서는 입력하신 지역의 정보를 찾을 수 없습니다. "
-                    "시·도 및 시·군·구 명칭을 확인하시거나 관할 지자체에 문의해 주세요."
+                    f"현재 확보된 대형폐기물 수수료 자료(143개 시·군·구)에서는 "
+                    f"{requested_label or '입력하신 지역'}의 정보를 찾을 수 없습니다. "
+                    "관할 지자체에 문의해 주세요."
                 ),
             )
         return PriceLookupResult(
@@ -879,14 +949,17 @@ def lookup_price(
     region_pairs, has_region_hint = _extract_region_candidates(rev_df, query, user_region)
     if not region_pairs:
         if has_region_hint:
+            requested_label = _describe_requested_region(query, user_region)
             return PriceLookupResult(
                 status="not_found",
                 domain=domain,
+                region=requested_label or None,
                 requested_capacity=requested_cap_label,
                 conditions=extracted_conds,
                 message=(
-                    f"현재 확보된 자료에서는 입력하신 지역의 {domain} 가격 정보를 찾을 수 없습니다. "
-                    "시·도 및 시·군·구 명칭을 확인하시거나 관할 지자체에 문의해 주세요."
+                    f"현재 확보된 자료에서는 {requested_label or '입력하신 지역'}의 "
+                    f"{domain} 가격 정보를 찾을 수 없습니다. "
+                    "관할 지자체에 문의해 주세요."
                 ),
             )
         return PriceLookupResult(
