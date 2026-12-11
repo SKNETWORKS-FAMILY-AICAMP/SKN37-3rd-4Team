@@ -361,3 +361,11 @@ def test_ui_streaming_status_updates_and_sse_client(ui, monkeypatch):
     assert "질의 분석 완료, 관련 규정을 검색하고 있습니다..." in sse_statuses
     assert "관련 규정 검색 완료 (1건)" in sse_statuses
     assert sse_res["citations"][0]["doc_id"] == "QA_001"
+
+
+def test_chatbot_escapes_range_tildes_outside_code_spans(ui):
+    import chatbot
+
+    raw = "배출 시간: 월~토요일 20:00~06:00 (예시 `20:00~06:00`, ~~유지~~)"
+    escaped = chatbot._escape_markdown_tildes(raw)
+    assert escaped == r"배출 시간: 월\~토요일 20:00\~06:00 (예시 `20:00~06:00`, ~~유지~~)"
