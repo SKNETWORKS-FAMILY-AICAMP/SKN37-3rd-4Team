@@ -426,20 +426,30 @@ def ask(question: str, region: dict, image: bytes | None, history: list, on_stat
             if not question and image is None:
                 result = _clarify("분리배출할 품목을 입력하거나 사진을 첨부해 주세요.")
             else:
-                local_question = question
-                previous = history[-1].get("context_question") if history else None
-                if (
-                    image is None and previous and history[-1].get("status") == "clarify"
-                    and not (FEE_QUERY.search(question) or SCHEDULE_QUERY.search(question))
-                    and re.search(r"\d+\s*(?:인용|인승|cm|l|ℓ|리터)|[가-힣]+[시군구읍면동](?:입니다|이에요|이요|에서|요|[.?\s]|$)", question, re.IGNORECASE)
-                ):
-                    local_question = f"{previous} {question}"
-                result = _local_response(local_question, region) if image is None else None
-                if result is not None:
-                    _emit_status(on_status, "정제 데이터 조회 완료")
-                    result["context_question"] = local_question
+                try:
+                    from easter_egg_game import detect_chat_easter_egg
+                except ImportError:
+                    from ui.easter_egg_game import detect_chat_easter_egg
+
+                egg_result = detect_chat_easter_egg(question) if image is None else None
+                if egg_result is not None:
+                    _emit_status(on_status, "히든 이벤트 발동!")
+                    result = _response(**egg_result)
                 else:
-                    result = asyncio.run(_request(question, region, image, media_type, history, on_status=on_status))
+                    local_question = question
+                    previous = history[-1].get("context_question") if history else None
+                    if (
+                        image is None and previous and history[-1].get("status") == "clarify"
+                        and not (FEE_QUERY.search(question) or SCHEDULE_QUERY.search(question))
+                        and re.search(r"\d+\s*(?:인용|인승|cm|l|ℓ|리터)|[가-힣]+[시군구읍면동](?:입니다|이에요|이요|에서|요|[.?\s]|$)", question, re.IGNORECASE)
+                    ):
+                        local_question = f"{previous} {question}"
+                    result = _local_response(local_question, region) if image is None else None
+                    if result is not None:
+                        _emit_status(on_status, "정제 데이터 조회 완료")
+                        result["context_question"] = local_question
+                    else:
+                        result = asyncio.run(_request(question, region, image, media_type, history, on_status=on_status))
         except (ConfigurationError, VectorStoreUnavailable) as error:
             result = _response(str(error), status="error")
         except AuthenticationError:

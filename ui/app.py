@@ -13,8 +13,28 @@ import recycle_marks
 import faq
 import dashboard
 import item_search
+import easter_egg_game
 
 from components import load_styles
+
+LOGO_EASTER_EGG_CLICKS = 5
+
+
+def _on_logo_click() -> None:
+    if st.session_state.get("easter_egg_open"):
+        st.session_state["easter_egg_open"] = False
+        st.session_state["logo_tap_count"] = 0
+        return
+    taps = st.session_state.get("logo_tap_count", 0) + 1
+    if taps >= LOGO_EASTER_EGG_CLICKS:
+        st.session_state["logo_tap_count"] = 0
+        st.session_state["easter_egg_open"] = True
+        easter_egg_game.start_new_game()
+        st.toast("🎮 비밀 아케이드가 열렸습니다!")
+    else:
+        st.session_state["logo_tap_count"] = taps
+        if taps >= 3:
+            st.toast(f"♻️ 조금만 더... ({taps}/{LOGO_EASTER_EGG_CLICKS})")
 
 
 # 1. 페이지 설정
@@ -37,16 +57,25 @@ with st.container(key="app_header"):
     )
 
     with title_col:
-        st.markdown(
-            '<div class="app-logo">♻ Re:Cycle All</div>',
-            unsafe_allow_html=True
-        )
+        st.button("♻ Re:Cycle All", key="app_logo_egg", on_click=_on_logo_click)
 
     with region_col:
         region = location.render()
 
 
 # 3. 메인 화면 영역
+if st.session_state.get("siren_alert_active"):
+    with st.container(key="siren_banner"):
+        b_text, b_btn = st.columns([2.6, 1.2], vertical_alignment="center")
+        b_text.markdown(
+            '<div class="siren-banner-text">🚨 <strong>긴급 환경보안관 경보 발동 중!</strong> '
+            '<span>(장난입니다 😅 실제 신고 아님)</span></div>',
+            unsafe_allow_html=True,
+        )
+        if b_btn.button("🙇 자수·해제", key="siren_clear_btn", width="stretch"):
+            st.session_state["siren_alert_active"] = False
+            st.rerun()
+
 content = st.container(key="main_content")
 
 
@@ -62,12 +91,19 @@ with st.container(key="bottom_nav"):
         key="main_nav_v5",
         width="stretch"
     )
+    if "_prev_main_nav" in st.session_state and st.session_state["_prev_main_nav"] != menu:
+        st.session_state["easter_egg_open"] = False
+    st.session_state["_prev_main_nav"] = menu
 
 
 # 5. 선택된 화면 표시
 with content:
 
-    if menu == "홈" or menu is None:
+    if st.session_state.get("easter_egg_open"):
+
+        easter_egg_game.render()
+
+    elif menu == "홈" or menu is None:
 
         # 오늘의 배출 일정
         home.render(region)

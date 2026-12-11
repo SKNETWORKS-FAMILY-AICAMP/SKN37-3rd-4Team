@@ -392,3 +392,71 @@ def test_ui_explicit_missing_region_and_food_waste_price(ui):
     )
     assert res_food["status"] == "answered"
     assert "250원" in res_food["answer"]
+
+
+def test_easter_egg_logo_tap_opens_and_plays_quiz():
+    app = AppTest.from_file(Path(__file__).resolve().parents[1] / "ui" / "app.py", default_timeout=20).run()
+    assert not app.exception
+
+    # 로고 4번 클릭까지는 일반 홈 화면 유지
+    for _ in range(4):
+        app.button(key="app_logo_egg").click().run()
+    assert "easter_egg_open" not in app.session_state or not app.session_state["easter_egg_open"]
+
+    # 5번째 클릭 시 이스터에그 미니게임 오픈
+    app.button(key="app_logo_egg").click().run()
+    assert not app.exception
+    assert app.session_state["easter_egg_open"] is True
+    assert any("비밀 아케이드" in h.value for h in app.subheader)
+
+    # 10라운드 끝까지 플레이 검증
+    for _ in range(10):
+        state = app.session_state["egg_quiz_state"]
+        _, answer, _ = state["questions"][state["index"]]
+        app.button(key=f"egg_choice_{answer}").click().run()
+    assert not app.exception
+    assert app.session_state["egg_quiz_state"]["finished"] is True
+    assert app.session_state["egg_quiz_state"]["correct"] == 10
+    assert app.session_state["egg_quiz_state"]["score"] >= 1000
+
+    # 돌아가기 클릭 시 정상 홈 복귀
+    app.button(key="egg_close_btn").click().run()
+    assert not app.exception
+    assert not app.session_state["easter_egg_open"]
+
+
+def test_chat_easter_eggs_siren_comfort_fine_and_credits(ui, monkeypatch):
+    _, adapter = ui
+
+    def _never_llm(*args, **kwargs):
+        raise AssertionError("이스터에그는 LLM/API를 호출하면 안 됩니다.")
+
+    monkeypatch.setattr(adapter, "_request", _never_llm)
+
+    siren = adapter.ask("시체 어떻게 버려?", {}, None, [])
+    assert siren["easter_egg"] == "siren"
+    assert "경찰" in siren["answer"]
+
+    comfort = adapter.ask("지친 내 멘탈 어떻게 버려?", {}, None, [])
+    assert comfort["easter_egg"] == "comfort"
+    assert "버릴 수" in comfort["answer"] or "들어가지 않습니다" in comfort["answer"]
+
+    fine = adapter.ask("쓰레기 몰래 버리면 과태료 얼마 내?", {}, None, [])
+    assert fine["easter_egg"] == "fine"
+    assert "5만 원" in fine["answer"]
+
+    credits = adapter.ask("/팀원", {}, None, [])
+    assert credits["easter_egg"] == "credits"
+    for name in ("이재현", "이승훈", "국경민", "강유나", "김성환"):
+        assert name in credits["answer"]
+
+    # 사이렌 경보 배너 및 자수·해제 동작까지 AppTest로 확인
+    app = AppTest.from_file(Path(__file__).resolve().parents[1] / "ui" / "app.py", default_timeout=20).run()
+    app.chat_input[0].set_value("폭탄 어디에 버려?").run()
+    if "chat_request" in app.session_state:
+        app.session_state["chat_request"]["future"].result(timeout=10)
+        app.run()
+    assert not app.exception
+    assert app.session_state["siren_alert_active"] is True
+    app.button(key="siren_clear_btn").click().run()
+    assert app.session_state["siren_alert_active"] is False
