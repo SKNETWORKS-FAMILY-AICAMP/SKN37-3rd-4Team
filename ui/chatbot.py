@@ -1,5 +1,6 @@
 import inspect
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 import streamlit as st
@@ -12,6 +13,16 @@ EXAMPLES = (
     "소파 버리는 비용은 얼마야?",
     "우리 동네 배출 요일을 알려줘.",
 )
+_CODE_SPAN_RE = re.compile(r"(```[\s\S]*?```|`[^`]*`)")
+_SINGLE_TILDE_RE = re.compile(r"(?<!\\)(?<!~)~(?!~)")
+
+
+def _escape_markdown_tildes(text: str) -> str:
+    """Streamlit 마크다운에서 범위 물결표(~) 두 개가 취소선으로 렌더링되지 않도록 이스케이프합니다."""
+    parts = _CODE_SPAN_RE.split(text)
+    for idx in range(0, len(parts), 2):
+        parts[idx] = _SINGLE_TILDE_RE.sub(lambda _: r"\~", parts[idx])
+    return "".join(parts)
 
 
 def set_question(question):
@@ -38,9 +49,9 @@ def render_sources(message):
         return
     with st.expander("출처 및 검색 근거"):
         for source in citations:
-            st.write(source["title"])
+            st.write(_escape_markdown_tildes(source["title"]))
         for chunk in evidence:
-            st.write(chunk["excerpt"])
+            st.write(_escape_markdown_tildes(chunk["excerpt"]))
 
 
 @st.cache_resource(show_spinner=False)
@@ -130,7 +141,7 @@ def render(region):
             with st.chat_message(message["role"], avatar=avatar):
                 if image := message.get("image"):
                     st.image(image, width=180)
-                st.markdown(message["content"])
+                st.markdown(_escape_markdown_tildes(message["content"]))
                 if message["role"] == "assistant":
                     render_sources(message)
                     st.radio(
