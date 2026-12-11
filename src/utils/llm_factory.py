@@ -48,6 +48,24 @@ async def request_openai_client():
             _request_client.reset(token)
 
 
+def build_parse_kwargs(model_name: str, reasoning_effort: str | None = None) -> dict[str, Any]:
+    """추론 지원 모델(GPT-6/GPT-5 등)에만 reasoning_effort 옵션을 안전하게 전달합니다."""
+    effort = (
+        getattr(settings, "llm_reasoning_effort", "none")
+        if reasoning_effort is None
+        else reasoning_effort
+    )
+    if not effort:
+        return {}
+    normalized_model = (model_name or "").strip().lower()
+    normalized_effort = effort.strip().lower()
+    if normalized_model.startswith(("gpt-6", "gpt-5")):
+        return {"reasoning_effort": normalized_effort}
+    if normalized_model.startswith(("o1", "o3", "o4")) and normalized_effort != "none":
+        return {"reasoning_effort": normalized_effort}
+    return {}
+
+
 @lru_cache(maxsize=1)
 def load_prompts() -> dict[str, Any]:
     prompt_path = Path("configs/prompts.yaml")

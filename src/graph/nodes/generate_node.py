@@ -10,7 +10,7 @@ from configs.settings import settings
 from src.graph.state import AgentState
 from src.schemas.response import Citation, FinalAnswer
 from src.services.price_lookup import format_price_result_as_final_answer, is_price_query, lookup_price
-from src.utils.llm_factory import get_async_openai_client, load_prompts
+from src.utils.llm_factory import build_parse_kwargs, get_async_openai_client, load_prompts
 
 FINAL_ANSWER_KEYS = {
     "item",
@@ -292,6 +292,7 @@ async def generate_answer_node(state: AgentState) -> dict:
                 {"role": "user", "content": user_prompt},
             ],
             response_format=FinalAnswer,
+            **build_parse_kwargs(model_name),
         )
         answer = completion.choices[0].message.parsed
 
