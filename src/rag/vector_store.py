@@ -10,6 +10,7 @@ from openai import AsyncOpenAI, OpenAI
 
 from configs.settings import settings
 from src.utils.llm_factory import get_async_openai_client as _get_loop_async_openai_client
+from src.utils.usage import record_usage
 
 load_dotenv(override=False)
 
@@ -62,6 +63,7 @@ def embed_query_texts(texts: list[str]) -> list[list[float]]:
     if missing:
         client = get_openai_client()
         resp = client.embeddings.create(model=embedding_model, input=missing)
+        record_usage(resp)
         for txt, item in zip(missing, resp.data):
             _cache_set_embedding((embedding_model, txt), item.embedding)
     return [_embedding_cache[(embedding_model, txt)] for txt in normalized]
@@ -75,6 +77,7 @@ async def aembed_query_texts(texts: list[str]) -> list[list[float]]:
     if missing:
         client = get_async_openai_client()
         resp = await client.embeddings.create(model=embedding_model, input=missing)
+        record_usage(resp)
         for txt, item in zip(missing, resp.data):
             _cache_set_embedding((embedding_model, txt), item.embedding)
     return [_embedding_cache[(embedding_model, txt)] for txt in normalized]
@@ -96,6 +99,28 @@ def _get_cached_chroma_collection(persist_dir_str: str, collection_name: str):
             name=collection_name,
             metadata={"hnsw:space": "cosine"},
         )
+
+
+class VectorStoreUnavailable(RuntimeError):
+    """ChromaDB 인덱스 파일이 없거나 비어 있을 때 발생합니다."""
+
+
+def require_populated_collection():
+    path = Path(getattr(settings, "chroma_persist_dir", "./data/chroma_db_v2"))
+    if not (path / "chroma.sqlite3").is_file():
+        raise VectorStoreUnavailable("검색 DB가 없습니다. Chroma 데이터와 설정 경로를 확인해 주세요.")
+    collection_name = getattr(settings, "chroma_collection_name", "waste_rules_v2")
+    try:
+        client = chromadb.PersistentClient(path=str(path))
+        collection = client.get_collection(name=collection_name)
+        count = collection.count()
+    except Exception as error:
+        raise VectorStoreUnavailable(
+            "검색 컬렉션을 열 수 없습니다. Chroma 데이터와 설정을 확인해 주세요."
+        ) from error
+    if not count:
+        raise VectorStoreUnavailable("검색 컬렉션이 비어 있습니다. 분리배출 자료 적재 상태를 확인해 주세요.")
+    return collection
 
 
 def get_chroma_collection():

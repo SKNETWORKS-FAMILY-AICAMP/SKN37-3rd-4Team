@@ -4,7 +4,7 @@ import inspect
 
 from configs.settings import settings
 from src.graph.state import AgentState
-from src.rag.retriever import retrieve_guidelines
+from src.rag.retriever import _matches_region_text, retrieve_guidelines
 from src.rag.vector_store import aembed_query_texts
 from src.schemas.retrieval import RetrievedChunk
 
@@ -59,6 +59,21 @@ def _merge_retrieved_chunks(
     return merged[:top_k]
 
 
+def _filter_by_region(chunks: list[RetrievedChunk], region: str) -> list[RetrievedChunk]:
+    """UI 등에서 지역 엄격 제한이 켜졌을 때 타 지자체 전용 문서를 제외합니다."""
+    normalized = (region or "").strip()
+    filtered: list[RetrievedChunk] = []
+    for chunk in chunks:
+        if chunk.source_type != "external_local_rule":
+            filtered.append(chunk)
+            continue
+        if normalized and normalized != "전국":
+            chunk_region = (chunk.region or "").strip()
+            if chunk_region == normalized or _matches_region_text(chunk_region, normalized):
+                filtered.append(chunk)
+    return filtered
+
+
 async def retrieve_docs_node(state: AgentState) -> dict:
     parsed = state.get("parsed_query")
     region = getattr(parsed, "region", "전국") if parsed else "전국"
@@ -83,5 +98,8 @@ async def retrieve_docs_node(state: AgentState) -> dict:
     if has_dual_query:
         raw_chunks = _call_retrieve(raw_query, region, facility, top_k, is_retry, raw_emb)
         chunks = _merge_retrieved_chunks(chunks, raw_chunks, top_k)
+
+    if state.get("restrict_retrieval_region"):
+        chunks = _filter_by_region(chunks, region)
 
     return {"retrieved_chunks": chunks}
