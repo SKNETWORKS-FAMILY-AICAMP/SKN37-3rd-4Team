@@ -12,7 +12,10 @@ class Settings(BaseSettings):
     base_llm_model: str = "gpt-4o-mini"
     finetuned_parser_model: str = "gpt-4o-mini"
     finetuned_generator_model: str = "gpt-4o-mini"
+    vision_model: str = "gpt-4o-mini"
     embedding_model: str = "text-embedding-3-small"
+    recycle_team_data_dir: str | None = None
+    api_base_url: str | None = None
 
     chroma_persist_dir: str = "./data/chroma_db_v2"
     chroma_collection_name: str = "waste_rules_v2"

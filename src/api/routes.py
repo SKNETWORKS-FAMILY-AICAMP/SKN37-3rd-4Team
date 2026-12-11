@@ -114,6 +114,27 @@ def _sse_event(event: str, payload: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
+def build_stream_status_payload(node_name: str, upd: Any) -> dict[str, Any]:
+    """LangGraph 노드 업데이트를 SSE status 이벤트 payload로 변환합니다."""
+    payload: dict[str, Any] = {
+        "node": node_name,
+        "label": _STREAM_NODE_LABELS.get(node_name, f"{node_name} 단계 완료"),
+    }
+    if isinstance(upd, dict):
+        if node_name == "retrieve_docs":
+            payload["doc_count"] = len(upd.get("retrieved_chunks") or [])
+        elif node_name == "evidence_guard":
+            chk = upd.get("evidence_check")
+            if chk is not None and not getattr(chk, "is_sufficient", True):
+                reason = getattr(chk, "reason", "") or ""
+                payload["label"] = (
+                    "도메인 외·근거 부족 안내를 준비하고 있습니다..."
+                    if "OOD" in reason
+                    else "추가 근거를 재검색하고 있습니다..."
+                )
+    return payload
+
+
 @router.get("/health")
 async def health_check() -> dict[str, str]:
     return {"status": "ok"}
@@ -189,24 +210,9 @@ async def chat_stream_endpoint(request: ChatRequest) -> StreamingResponse:
             if hasattr(app, "astream"):
                 async for update in app.astream(initial_state, stream_mode="updates"):
                     for node_name, upd in update.items():
-                        payload: dict[str, Any] = {
-                            "node": node_name,
-                            "label": _STREAM_NODE_LABELS.get(node_name, f"{node_name} 단계 완료"),
-                        }
-                        if isinstance(upd, dict):
-                            if node_name == "retrieve_docs":
-                                payload["doc_count"] = len(upd.get("retrieved_chunks") or [])
-                            elif node_name == "evidence_guard":
-                                chk = upd.get("evidence_check")
-                                if chk is not None and not getattr(chk, "is_sufficient", True):
-                                    reason = getattr(chk, "reason", "") or ""
-                                    payload["label"] = (
-                                        "도메인 외·근거 부족 안내를 준비하고 있습니다..."
-                                        if "OOD" in reason
-                                        else "추가 근거를 재검색하고 있습니다..."
-                                    )
-                            if upd.get("final_answer") is not None:
-                                final_answer = upd["final_answer"]
+                        payload = build_stream_status_payload(node_name, upd)
+                        if isinstance(upd, dict) and upd.get("final_answer") is not None:
+                            final_answer = upd["final_answer"]
                         yield _sse_event("status", payload)
             else:
                 result = await app.ainvoke(initial_state)

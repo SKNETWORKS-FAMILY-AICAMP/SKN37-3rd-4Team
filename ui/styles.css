@@ -1,0 +1,777 @@
+
+/* ========================================
+   Re:Cycle All - UI V5.4
+======================================== */
+
+:root {
+    color-scheme: light;
+    --primary: #176b43;
+    --dark-green: #173e35;
+    --light-green: #e5f2e8;
+    --background: #edf2ee;
+    --border: #dce5df;
+    --content-width: 460px;
+}
+
+html {
+    font-size: 13px;
+}
+
+.stApp {
+    background: var(--background);
+}
+
+[data-testid="stMain"] {
+    background: linear-gradient(#fff, #fff) center / min(100%, var(--content-width)) 100% no-repeat,
+        var(--background);
+}
+
+[data-testid="stHeader"] {
+    background: transparent;
+    height: 0 !important;
+    pointer-events: none !important;
+}
+
+[data-testid="stToolbar"] {
+    display: none;
+}
+
+
+/* ========================================
+   1. 모바일 화면 및 전체 여백
+======================================== */
+
+[data-testid="stMainBlockContainer"] {
+    max-width: var(--content-width) !important;
+    width: 100%;
+    height: auto !important;
+    min-height: 100dvh;
+    padding: 10px 12px 12px !important;
+    margin: 0 auto;
+    background: #ffffff;
+    box-sizing: border-box;
+}
+
+[data-testid="stVerticalBlock"] {
+    gap: 9px;
+}
+
+[data-testid="stHorizontalBlock"] {
+    gap: 6px;
+}
+
+
+/* ========================================
+   2. 글자 및 공통 요소
+======================================== */
+
+.stApp h1 {
+    font-size: 18px;
+    line-height: 1.4;
+    margin: 0 0 5px 0;
+    padding: 0;
+}
+
+.stApp h2 {
+    font-size: 16px;
+    line-height: 1.4;
+    margin: 0 0 5px 0;
+    padding: 0;
+}
+
+.stApp h3 {
+    font-size: 14px;
+    line-height: 1.4;
+    margin: 0 0 4px 0;
+    padding: 0;
+}
+
+.stApp p {
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+[data-testid="stCaptionContainer"] p {
+    font-size: 11px;
+    line-height: 1.5;
+    margin: 3px 0 0 0;
+}
+
+.stButton button {
+    border-radius: 8px;
+    min-height: 30px;
+    padding: 4px 8px;
+}
+
+.stButton button[kind="primary"] {
+    background: var(--primary);
+    color: white;
+}
+
+[data-testid="stExpander"] summary {
+    padding: 6px 8px;
+}
+
+
+/* ========================================
+   3. 상단 제목 및 지역 설정
+======================================== */
+
+.st-key-app_header {
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--border);
+}
+
+.st-key-app_header
+[data-testid="stHorizontalBlock"] {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.st-key-app_header
+[data-testid="stColumn"] {
+    min-width: 0 !important;
+}
+
+.app-logo {
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1.2;
+    color: var(--dark-green);
+    white-space: nowrap;
+}
+
+.st-key-app_header
+[data-testid="stPopover"] {
+    width: 100% !important;
+    position: relative;
+    z-index: 10;
+}
+
+.st-key-app_header
+[data-testid="stPopover"] button {
+    width: 100% !important;
+    min-height: 32px !important;
+    padding: 4px 8px !important;
+    cursor: pointer !important;
+    pointer-events: auto !important;
+}
+
+.st-key-app_header
+[data-testid="stPopover"] button * {
+    pointer-events: none;
+}
+
+.st-key-app_header
+[data-testid="stPopover"] button p {
+    font-size: 11px;
+    margin: 0;
+}
+
+
+/* ========================================
+   4. 배출 일정 카드
+======================================== */
+
+.schedule-panel {
+    background: var(--dark-green);
+    color: white;
+    padding: 9px;
+    border-radius: 12px;
+}
+
+.schedule-date {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    margin-bottom: 7px;
+}
+
+.schedule-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.schedule-card {
+    background: #2f524a;
+    color: #c3d1cc;
+    border: 1.5px solid transparent;
+    border-radius: 10px;
+    padding: 7px 3px;
+    text-align: center;
+    min-width: 0;
+    line-height: 1.25;
+    box-sizing: border-box;
+}
+
+.schedule-card.available {
+    background: #fdf8e6;
+    color: var(--dark-green);
+    border-color: #35c46a;
+}
+
+.schedule-name {
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.schedule-icon {
+    font-size: 20px;
+    line-height: 1;
+    margin: 4px 0;
+}
+
+.schedule-status {
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.schedule-card.available .schedule-status {
+    color: #137a3a;
+}
+
+.schedule-card.unavailable .schedule-status {
+    color: #ff9a8a;
+}
+
+.schedule-card:is(.available, .unavailable) .schedule-icon {
+    position: relative;
+    color: transparent;
+}
+
+.schedule-card:is(.available, .unavailable) .schedule-icon::before,
+.schedule-card:is(.available, .unavailable) .schedule-icon::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    box-sizing: border-box;
+}
+
+.schedule-card .schedule-icon::before {
+    width: 1em;
+    height: 1em;
+}
+
+.schedule-card.available .schedule-icon::before {
+    background: linear-gradient(#59d68a, #23a757);
+    border-radius: .2em;
+}
+
+.schedule-card.available .schedule-icon::after {
+    width: .29em;
+    height: .57em;
+    border: solid #fff;
+    border-width: 0 .1em .1em 0;
+    transform: translate(-50%, -60%) rotate(45deg);
+}
+
+.schedule-card.unavailable .schedule-icon::before {
+    background: linear-gradient(#ff638a, #ff386a);
+    border-radius: 50%;
+}
+
+.schedule-card.unavailable .schedule-icon::after {
+    width: .7em;
+    height: .14em;
+    border-radius: .07em;
+    background: #fff;
+}
+
+.schedule-days,
+.schedule-time {
+    font-size: 10px;
+    line-height: 1.25;
+    margin-top: 3px;
+}
+
+.schedule-next {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.25;
+    margin-top: 3px;
+}
+
+/* 배출 일정 아래 안내 박스 */
+
+.schedule-alert {
+    background: #ffe08a;
+    border: 1px solid #f0b400;
+    border-radius: 8px;
+    padding: 6px 8px;
+    margin-top: 8px;
+    margin-bottom: 8px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.4;
+    color: #3a2a00;
+    text-align: center;
+}
+
+.schedule-alert::before {
+    content: "🔔" / "";
+    margin-inline-end: .35em;
+}
+
+.stApp .schedule-note,
+.stApp .chat-recommendations-label {
+    color: #65736a;
+    font-size: 11px;
+    line-height: 1.45;
+    margin: 0;
+}
+
+[data-testid="stMarkdownContainer"]:has(> :is(.schedule-note, .chat-recommendations-label)) {
+    margin-bottom: 0;
+}
+
+.st-key-schedule_guidance {
+    gap: 4px !important;
+}
+
+
+/* ========================================
+   5. 채팅 영역
+======================================== */
+
+.st-key-chat_header {
+    margin-top: 3px;
+    margin-bottom: 2px;
+}
+
+.st-key-chat_header [data-testid="stHorizontalBlock"],
+.st-key-chat_composer [data-testid="stHorizontalBlock"] {
+    display: grid !important;
+    align-items: center;
+    gap: 5px;
+}
+
+.st-key-chat_header [data-testid="stHorizontalBlock"] {
+    grid-template-columns: minmax(0, 1fr) minmax(5.2rem, auto);
+}
+
+.st-key-chat_composer [data-testid="stHorizontalBlock"] {
+    grid-template-columns: 3.25rem minmax(0, 1fr);
+}
+
+.st-key-chat_header [data-testid="stColumn"],
+.st-key-chat_composer [data-testid="stColumn"] {
+    width: 100% !important;
+    min-width: 0 !important;
+}
+
+.st-key-chat_header h1 {
+    font-size: 16px;
+    line-height: 1.3;
+    margin: 0;
+}
+
+.st-key-chat_header button {
+    min-height: 28px;
+    padding: 3px 8px;
+}
+
+.st-key-chat_header button p {
+    font-size: 11px;
+    margin: 0;
+}
+
+.st-key-chat_panel {
+    background: #ffffff;
+    border: 2px solid #2f6b57;
+    border-radius: 18px;
+    padding: 6px;
+}
+
+.st-key-chat_composer [data-testid="stPopoverButton"] {
+    width: 100%;
+    justify-content: center;
+    padding-inline: 0;
+}
+
+.st-key-chat_composer [data-testid="stPopoverButton"] > div {
+    justify-content: center;
+    margin: 0;
+}
+
+.st-key-chat_composer [data-testid="stPopoverButton"] > div > [aria-hidden="true"] {
+    display: none;
+}
+
+/* 채팅 내부 간격은 작게 유지 */
+
+.st-key-chat_panel
+[data-testid="stVerticalBlock"] {
+    gap: 4px !important;
+}
+
+[data-testid="stChatMessage"] {
+    padding: 5px;
+    border-radius: 8px;
+}
+
+[data-testid="stChatMessage"] p {
+    font-size: 12px;
+    line-height: 1.4;
+    margin: 0;
+}
+
+[data-testid="stChatMessage"]
+[data-testid="stMarkdownContainer"] {
+    margin: 0;
+    padding: 0;
+}
+
+[data-testid="stChatInput"] {
+    width: 100%;
+    max-width: 100%;
+}
+
+[data-testid="stChatInput"] textarea {
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+/* 추천 질문 버튼 */
+
+.stApp .chat-recommendations-label {
+    padding-bottom: 3px;
+}
+
+[class*="st-key-example_"] {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+[class*="st-key-example_"] button {
+    background: #f5f8f5;
+    min-height: 25px !important;
+    padding: 2px 6px !important;
+    border-radius: 6px;
+}
+
+[class*="st-key-example_"] button p {
+    font-size: 11px;
+    line-height: 1.2;
+    margin: 0;
+}
+
+
+/* ========================================
+   6. 상세검색 및 재활용 마크
+======================================== */
+
+/* 품목 검색 드롭다운 */
+
+[data-testid="stSelectbox"] {
+    margin-bottom: 2px;
+}
+
+[data-testid="stSelectbox"]
+[data-testid="stWidgetLabel"] p {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+[data-testid="stSelectbox"]
+[data-baseweb="select"] {
+    font-size: 12px;
+}
+
+/* 검색 유형 라디오 버튼 */
+
+[data-testid="stRadio"]
+[role="radiogroup"] {
+    gap: 8px;
+}
+
+[data-testid="stRadio"] label p {
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+/* 상세검색 영역 제목 및 설명 */
+
+.st-key-main_content
+[data-testid="stHeading"] {
+    margin-bottom: 3px;
+}
+
+.st-key-main_content
+[data-testid="stCaptionContainer"] {
+    padding-top: 3px;
+}
+
+/* 재활용 마크 카드 */
+
+.st-key-recycling_marks {
+    gap: 8px;
+}
+
+.st-key-recycling_marks [data-testid="stHorizontalBlock"] {
+    display: grid !important;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 6px;
+}
+
+.st-key-recycling_marks [class*="st-key-recycling_group_"] {
+    gap: 5px;
+}
+
+.st-key-recycling_marks [data-testid="stHeading"],
+.st-key-recycling_marks :is(h1, h2) {
+    margin-bottom: 0;
+}
+
+.st-key-recycling_marks [data-testid="stColumn"] {
+    width: 100% !important;
+    min-width: 0 !important;
+}
+
+.st-key-recycling_marks :is([data-testid="stCaptionContainer"], [data-testid="stMarkdownContainer"]) {
+    margin-bottom: 0;
+}
+
+.st-key-recycling_marks [data-testid="stCaptionContainer"] {
+    padding-top: 0;
+}
+
+.st-key-recycling_marks :is([data-testid="stCaptionContainer"], [data-testid="stMarkdownContainer"]) > p:last-child {
+    margin: 0;
+}
+
+[class*="st-key-mark_card_"] button {
+    width: 100%;
+    min-height: 44px;
+    height: auto;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #f4f8f4;
+}
+
+[class*="st-key-mark_card_"] button
+[data-testid="stMarkdownContainer"] {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+}
+
+[class*="st-key-mark_card_"] button p {
+    font-size: 12px;
+    line-height: 1.3;
+    margin: 0;
+    text-align: center;
+}
+
+/* ========================================
+   7. 하단 고정 내비게이션
+======================================== */
+
+.bottom-nav-space {
+    height: calc(56px + env(safe-area-inset-bottom));
+}
+
+.st-key-bottom_nav {
+    position: fixed;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 100%;
+    max-width: 460px;
+    z-index: 999;
+    background: #ffffff;
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.04);
+    padding: 0 0 env(safe-area-inset-bottom) !important;
+    box-sizing: border-box;
+}
+
+.st-key-bottom_nav
+[data-testid="stSegmentedControl"] {
+    width: 100% !important;
+    margin: 0 !important;
+}
+
+.st-key-bottom_nav
+[data-testid="stSegmentedControl"]
+[role="group"] {
+    display: flex !important;
+    width: 100% !important;
+    gap: 0 !important;
+}
+
+.st-key-bottom_nav button {
+    flex: 1 1 0 !important;
+    width: 33.333% !important;
+    min-width: 0 !important;
+    min-height: 44px !important;
+    margin: 0 !important;
+    padding: 6px 0 !important;
+    border-radius: 0 !important;
+    border: none !important;
+    border-top: 3px solid transparent !important;
+    background: #ffffff !important;
+    color: #89938c !important;
+    box-shadow: none !important;
+}
+
+.st-key-bottom_nav button + button {
+    border-left: 1px solid #e5e9e6 !important;
+}
+
+.st-key-bottom_nav button p {
+    font-size: 13px !important;
+    font-weight: 500;
+    margin: 0;
+}
+
+.st-key-bottom_nav button:hover {
+    background: #f0f6f1 !important;
+    color: var(--primary) !important;
+}
+
+/* 선택된 탭 */
+
+.st-key-bottom_nav button[aria-pressed="true"],
+.st-key-bottom_nav button[aria-selected="true"],
+.st-key-bottom_nav button[data-selected="true"],
+.st-key-bottom_nav button[kind="segmented_controlActive"] {
+    background: var(--light-green) !important;
+    color: var(--primary) !important;
+    border-top-color: var(--primary) !important;
+}
+
+.st-key-bottom_nav button[aria-pressed="true"] p,
+.st-key-bottom_nav button[aria-selected="true"] p,
+.st-key-bottom_nav button[data-selected="true"] p,
+.st-key-bottom_nav button[kind="segmented_controlActive"] p {
+    color: var(--primary) !important;
+    font-weight: 750 !important;
+}
+
+
+/* ========================================
+   8. 성능 분석
+======================================== */
+
+.st-key-performance {
+    gap: 12px;
+}
+
+.st-key-performance [data-testid="stHeading"] {
+    margin-bottom: 0;
+}
+
+.st-key-performance h2 {
+    margin-top: 4px;
+}
+
+.st-key-performance :is([data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"]) {
+    margin-bottom: 0;
+}
+
+.st-key-performance [data-testid="stCaptionContainer"] {
+    padding-top: 0;
+}
+
+.st-key-performance [data-testid="stCaptionContainer"] p {
+    margin: 0;
+}
+
+.st-key-performance [data-testid="stMarkdownContainer"] > p:last-child {
+    margin-bottom: 0;
+}
+
+.st-key-performance [data-testid="stMarkdownContainer"] > p:last-child {
+    margin-bottom: 0;
+}
+
+.st-key-performance [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.st-key-performance [data-testid="stColumn"]:has([data-testid="stMetric"]) {
+    min-width: 0 !important;
+    width: 100% !important;
+}
+
+.st-key-performance [data-testid="stMetric"] {
+    gap: 3px;
+}
+
+.st-key-performance [class*="st-key-performance_case_"] {
+    gap: 3px;
+}
+
+[data-testid="stMetricLabel"] p {
+    font-size: 11px;
+}
+
+[data-testid="stMetricValue"] {
+    font-size: 22px;
+}
+
+[data-testid="stMetricDelta"] {
+    font-size: 11px;
+}
+
+
+/* ========================================
+   9. 작은 모바일 화면
+======================================== */
+
+@media (max-width: 380px) {
+
+    [data-testid="stMainBlockContainer"] {
+        padding: 8px !important;
+    }
+
+    .app-logo {
+        font-size: 18px;
+    }
+
+    .schedule-panel {
+        padding: 7px;
+    }
+
+    .schedule-grid {
+        gap: 4px;
+    }
+
+    .schedule-card {
+        padding: 6px 2px;
+    }
+
+    .schedule-name {
+        font-size: 10px;
+    }
+
+    .schedule-status {
+        font-size: 10px;
+    }
+
+    .schedule-days,
+    .schedule-time,
+    .schedule-next {
+        font-size: 9px;
+    }
+
+    .schedule-icon {
+        font-size: 18px;
+    }
+
+    .st-key-bottom_nav button {
+        min-height: 42px !important;
+    }
+}
