@@ -9,10 +9,11 @@ class Settings(BaseSettings):
     )
 
     openai_api_key: str = ""
-    base_llm_model: str = "gpt-4o-mini"
-    finetuned_parser_model: str = "gpt-4o-mini"
-    finetuned_generator_model: str = "gpt-4o-mini"
-    vision_model: str = "gpt-4o-mini"
+    base_llm_model: str = "gpt-6-luna"
+    finetuned_parser_model: str = "gpt-6-luna"
+    finetuned_generator_model: str = "gpt-6-luna"
+    vision_model: str = "gpt-6-luna"
+    llm_reasoning_effort: str | None = "none"
     embedding_model: str = "text-embedding-3-small"
     recycle_team_data_dir: str | None = None
     api_base_url: str | None = None

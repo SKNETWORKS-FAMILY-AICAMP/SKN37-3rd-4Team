@@ -5,7 +5,7 @@ import re
 from configs.settings import settings
 from src.graph.state import AgentState
 from src.schemas.query import ParsedQuery
-from src.utils.llm_factory import get_async_openai_client, load_prompts
+from src.utils.llm_factory import build_parse_kwargs, get_async_openai_client, load_prompts
 
 
 _STOPWORD_TOKENS = {
@@ -199,6 +199,7 @@ async def parse_query_node(state: AgentState) -> dict:
                 {"role": "user", "content": user_input},
             ],
             response_format=ParsedQuery,
+            **build_parse_kwargs(model_name),
         )
         parsed = completion.choices[0].message.parsed
 

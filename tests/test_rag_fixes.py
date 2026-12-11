@@ -104,3 +104,14 @@ def test_material_code_extraction_and_dual_merge() -> None:
     merged = _merge_retrieved_chunks([a, b], [a_better], top_k=2)
     assert [c.doc_id for c in merged] == ["DOC_1", "DOC_2"]
     assert merged[0].score == 0.9
+
+
+def test_build_parse_kwargs_reasoning_effort() -> None:
+    from src.utils.llm_factory import build_parse_kwargs
+
+    assert build_parse_kwargs("gpt-6-luna") == {"reasoning_effort": "none"}
+    assert build_parse_kwargs("gpt-6-luna", reasoning_effort="low") == {"reasoning_effort": "low"}
+    assert build_parse_kwargs("gpt-4o-mini") == {}
+    assert build_parse_kwargs("o3-mini", reasoning_effort="none") == {}
+    assert build_parse_kwargs("o3-mini", reasoning_effort="low") == {"reasoning_effort": "low"}
+    assert build_parse_kwargs("gpt-6-luna", reasoning_effort="") == {}

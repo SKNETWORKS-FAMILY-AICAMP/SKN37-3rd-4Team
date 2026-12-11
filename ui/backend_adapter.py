@@ -303,7 +303,7 @@ async def _request(
     from configs.settings import settings
     from src.api.routes import build_stream_status_payload
     from src.rag.vector_store import require_populated_collection
-    from src.utils.llm_factory import request_openai_client
+    from src.utils.llm_factory import build_parse_kwargs, request_openai_client
     from src.utils.usage import record_usage
 
     api_base_url = (getattr(settings, "api_base_url", None) or "").strip()
@@ -356,6 +356,7 @@ async def _request(
                 model=settings.vision_model,
                 messages=convert_to_openai_messages([instructions, *recent, HumanMessage(content=content)]),
                 response_format=InterpretedQuestion,
+                **build_parse_kwargs(settings.vision_model),
             )
             record_usage(completion)
             interpreted = completion.choices[0].message.parsed

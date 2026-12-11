@@ -348,7 +348,7 @@ async def test_guard_and_generate_support_custom_rules(monkeypatch: pytest.Monke
     gen_prompts_seen: list[str] = []
 
     class _DummyCompletions:
-        async def parse(self, model: str, messages: list[dict], response_format):
+        async def parse(self, model: str, messages: list[dict], response_format, **kwargs):
             user_msg = messages[-1]["content"]
             if response_format is EvidenceCheckResult:
                 guard_prompts_seen.append(user_msg)

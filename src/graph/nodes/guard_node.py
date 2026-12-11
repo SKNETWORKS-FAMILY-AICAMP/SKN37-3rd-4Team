@@ -5,7 +5,7 @@ import re
 from configs.settings import settings
 from src.graph.state import AgentState
 from src.schemas.retrieval import EvidenceCheckResult
-from src.utils.llm_factory import get_async_openai_client, load_prompts
+from src.utils.llm_factory import build_parse_kwargs, get_async_openai_client, load_prompts
 
 OUT_OF_DOMAIN_TOKENS = (
     "우주선",
@@ -98,6 +98,7 @@ async def evidence_guard_node(state: AgentState) -> dict:
             },
         ],
         response_format=EvidenceCheckResult,
+        **build_parse_kwargs(settings.base_llm_model),
     )
     check: EvidenceCheckResult = completion.choices[0].message.parsed
 
