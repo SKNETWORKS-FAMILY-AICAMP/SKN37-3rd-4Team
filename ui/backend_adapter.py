@@ -98,6 +98,8 @@ def _structured_price_response(question: str, region: dict) -> dict | None:
     ).strip()
     price_res = lookup_price(question, user_region=region_hint or None)
     if price_res.status == "needs_clarification" and not price_res.region:
+        if region.get("district") or price_res.clarification_questions:
+            return _clarify(price_res.message)
         return _clarify("어느 시·군·구 기준인가요? 상단에서 지역을 설정하거나 질문에 시·도와 시·군·구를 적어 주세요.")
 
     ans = format_price_result_as_final_answer(price_res)

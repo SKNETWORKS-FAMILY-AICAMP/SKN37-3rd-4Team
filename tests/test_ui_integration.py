@@ -369,3 +369,26 @@ def test_chatbot_escapes_range_tildes_outside_code_spans(ui):
     raw = "배출 시간: 월~토요일 20:00~06:00 (예시 `20:00~06:00`, ~~유지~~)"
     escaped = chatbot._escape_markdown_tildes(raw)
     assert escaped == r"배출 시간: 월\~토요일 20:00\~06:00 (예시 `20:00~06:00`, ~~유지~~)"
+
+
+def test_ui_explicit_missing_region_and_food_waste_price(ui):
+    _, adapter = ui
+
+    res_lw = adapter.ask(
+        "군포시에서 소파를 버리는데 드는 비용이 얼마야",
+        {"province": "경기도", "district": "군포시"},
+        None,
+        [],
+    )
+    assert res_lw["status"] == "unavailable"
+    assert "군포시" in res_lw["answer"]
+    assert "어느 시·군·구 기준인가요?" not in res_lw["answer"]
+
+    res_food = adapter.ask(
+        "음식물쓰레기 버리는 비용 얼마야?",
+        {"province": "경기도", "district": "군포시"},
+        None,
+        [],
+    )
+    assert res_food["status"] == "answered"
+    assert "250원" in res_food["answer"]
