@@ -238,30 +238,48 @@ stateDiagram-v2
 
 ### 5.4 계층별 상세 구성 요소
 
-#### 5.4.1 클라이언트 및 API 계층 (`src/main.py`, `src/api/routes.py`, `src/services/session_store.py`, `src/services/ui_metadata.py`, `scripts/chat_cli.py`)
-* **`GET /api/v1/health`:** 서비스 가용성 확인용 `{"status": "ok"}` 반환
-* **`POST /api/v1/chat` & `POST /api/v1/chat/stream`:** `ChatRequest`(`query`, 선택 `region`·`facility`·`session_id`·`history`·`custom_space_name`·`custom_rules`)를 받아 워크플로우를 실행하고 `FinalAnswer` 또는 실시간 SSE 진행 이벤트(`status`→`answer`→`done`)를 반환
-  * 공백 문자열 등 유효하지 않은 `query`는 `422 Unprocessable Entity`로 차단하고, `CORSMiddleware` 및 `lifespan` 프리워밍(`warmup_resources()`) 적용
-  * `WeakKeyDictionary` 기반 실행 루프별 `AsyncOpenAI` 클라이언트 캐싱으로 다중 루프 환경 안정성 확보
-* **세션·커스텀 공간 규칙 & UI 지원 API:**
-  * `GET/DELETE /api/v1/sessions/{session_id}` 및 `POST/PUT/GET/DELETE /api/v1/sessions/{session_id}/custom-rules` (사용자 공간 규칙 세션 격리 저장·결합)
-  * `GET /api/v1/meta/{regions,facilities,options}`, `GET /api/v1/price/filters`, `POST /api/v1/price/lookup` (드롭다운 메타 및 LLM 미경유 가격 조회)
-* **대화형 CLI (`scripts/chat_cli.py`) 및 Streamlit 웹 UI (`ui/app.py`):** CLI(`/status`, `/region`, `/facility`, `/exit`)와 함께 모바일형 웹 UI(`Re:Cycle All`: 지역별 배출 일정·사진 첨부 AI 상담·품목/마크/Q&A 상세검색·성능 대시보드, `backend_adapter.py` 통해 LangGraph·`price_lookup.py` 연동) 지원
+#### 5.4.1 클라이언트 및 UI 계층 (`ui/`, `scripts/chat_cli.py`)
+* **Streamlit 웹 UI (`ui/app.py`):** 모바일형 화면(`Re:Cycle All`)으로 구성되며, `ui/backend_adapter.py`와 `ui/data_loader.py`를 통해 LangGraph 워크플로우 및 구조화 데이터와 연동합니다.
+  * **홈 · 일정 (`home.py`, `location.py`):** 시·도 / 시·군·구 / 읍·면·동 선택 팝오버 및 오늘 날짜·시간대 기준 실시간 배출 일정 카드 제공
+  * **AI 상담 (`chatbot.py`):** 멀티턴 대화 문맥 유지, `POST /api/v1/chat/stream` 기반 실시간 진행 단계(SSE) 표시 및 근거 출처 접기 패널 제공
+  * **상세검색 (`item_search.py`, `recycle_marks.py`, `faq.py`):** 정제 품목 사전 886건, 분리배출 마크 25종 카드, 환경부 FAQ·Q&A 100선 검색 지원
+  * **성능 대시보드 (`dashboard.py`):** 평가셋 통과 현황, 경로별 예시 응답 속도 및 현재 세션 실행 통계 표시
+* **대화형 CLI (`scripts/chat_cli.py`):** 터미널 환경에서 `/status`, `/region`, `/facility`, `/exit` 명령으로 질의·지역·생활공간 설정 테스트를 지원합니다.
 
-#### 5.4.2 스키마 계층 (`src/schemas/`)
-* **`query.py`:** `ChatRequest`(멀티턴 `session_id`/`history`, 사용자 커스텀 규칙 `custom_space_name`/`custom_rules` 포함), `ChatTurn`, `ParsedQuery`
-* **`frontend.py`:** `RegionMetaResponse`, `FacilityMetaResponse`, `FrontendOptionsResponse`, `PriceLookupRequest`/`Response`, `PriceFiltersResponse`, `CustomRulesRequest`/`Response`, `SessionHistoryResponse`
-* **`retrieval.py`:** `RetrievedChunk`, `EvidenceCheckResult`(`is_sufficient`, `reason`, `refined_query`)
-* **`response.py`:** `FinalAnswer`, `Citation`(`external_*`, `internal`, `structured_price_csv`, `user_custom_rule`)
+#### 5.4.2 FastAPI 및 세션 API 계층 (`src/main.py`, `src/api/routes.py`, `src/services/session_store.py`, `src/services/ui_metadata.py`)
+* **`GET /api/v1/health`:** 서버 기동 및 가용성 확인용 `{"status": "ok"}` 반환
+* **`POST /api/v1/chat` & `POST /api/v1/chat/stream`:** `ChatRequest`를 받아 워크플로우를 실행하고 `FinalAnswer` 또는 SSE 진행 이벤트(`status` → `answer` → `done`) 스트리밍 반환
+  * 공백 문자열 등 유효하지 않은 `query`는 `422 Unprocessable Entity`로 차단하고, 내부 오류 시 스택을 노출하지 않는 정해진 한국어 메시지로 응답
+  * `CORSMiddleware`, `lifespan` 프리워밍(`warmup_resources()`), `WeakKeyDictionary` 기반 실행 루프별 `AsyncOpenAI` 클라이언트 캐싱 적용
+* **UI 메타 · 직접 가격 · 세션 관리 API:**
+  * `GET /api/v1/meta/{regions,facilities,options}`: UI 드롭다운용 지역·생활공간·옵션 목록 제공
+  * `GET /api/v1/price/filters` & `POST /api/v1/price/lookup`: LLM을 거치지 않는 구조화 가격 직접 조회 API
+  * `GET/DELETE /api/v1/sessions/{session_id}` 및 `POST/PUT/GET/DELETE /api/v1/sessions/{session_id}/custom-rules`: 세션별 대화 히스토리 및 백엔드 확장용 규칙 API 관리
 
-#### 5.4.3 가격 조회 서비스 (`src/services/price_lookup.py`, `src/graph/nodes/price_node.py`)
-* `is_price_query()`가 가격 질의를 감지하면 `price_lookup` 노드로 분기해 `garbage_bag_prices_service_candidates.csv`(607행), `payment_certificate_prices_service_candidates.csv`(309행), `large_waste_fees_service_candidates.csv`(22,100행)를 조회합니다.
-* 중복·가격충돌 그룹 및 용량별 보완 미확정 그룹은 자동 확정에서 제외하고, 지역 미특정·복수 조건 시 추가 정보를 요청합니다.
+#### 5.4.3 LangGraph 워크플로우 · 마크 되묻기 계층 (`src/graph/`, `src/rag/mark_table.py`)
+* **상태 그래프 오케스트레이션 (`workflow.py`, `edges.py`):** `build_workflow()`가 8개 노드를 연결하고 3개 조건부 분기로 실행 흐름을 제어합니다.
+  * **`route_entry_intent`:** ① 가격 전용 질의(`price_lookup`) ② 재질 코드만 있고 품목·분류가 없는 모호 마크 질의(`ask_clarify`) ③ 일반·복합 질의(`parse_query`)로 진입 분기
+  * **`route_after_retrieve`:** 파싱 결과에 구체적 `region` 또는 `facility`가 있으면 `mcp_tools`를 실행하고, 전국·공통 질의는 MCP를 생략해 `evidence_guard`로 직행
+  * **`route_after_guard`:** OOD 키워드 감지 시 재검색 없이 즉시 `fallback_answer`로 보내고, 근거 부족 시 `refined_query`로 1회(`MAX_RETRIES=1`) 재검색 후에도 부족하면 폴백 반환
+* **마크 되묻기 분리 (`mark_table.py`, `clarify_node.py`):**
+  * `get_mark_table()`이 `waste_rules_v2`의 `external_mark` 메타데이터에서 재질별 분류표를 `lru_cache`로 1회 캐싱하며, `NON_MATERIAL_LABELS = {"종량제 배출"}` 등 비재질 라벨은 제외합니다.
+  * `parse_query` 이전에 규칙 기반으로 판정하므로 LLM 호출 없이 즉시 `disposal_category="추가 정보 필요"`로 되묻습니다.
 
-#### 5.4.4 데이터 저장소 및 보안 관리 (`configs/settings.py`, `.env.example`, `.gitignore`)
-* **활성 RAG 컬렉션:** `./data/chroma_db_v2`의 `waste_rules_v2` (**총 1,403건**: `external_local_rule` 222, `external_guide` 66, `internal` 18, `external_qa` 100, `external_mark` 25, `external_special_waste` 86, `external_recycling_dict` 886)
-* **사용자 커스텀 규칙 격리:** 사용자가 등록한 공간 공지(`USER_CUSTOM_RULE`)는 공용 Chroma DB에 적재하지 않고 세션(`session_store.py`)·상태(`AgentState`) 단위로만 결합해 타 사용자 검색 오염을 방지합니다.
-* **보안:** API Key(`OPENAI_API_KEY`) 및 모델 설정은 `.env`로 분리하고 `.gitignore`에 `.env`, `*.sqlite3`, `data/processed/`, `data/chroma_db*`를 등록해 저장소 유출을 방지합니다.
+#### 5.4.4 벡터 DB · MCP · 가격 조회 계층 (`src/rag/`, `src/mcp_client/`, `mcp_server/`, `src/services/price_lookup.py`)
+* **RAG 검색 및 성능 최적화 (`vector_store.py`, `retriever.py`, `retrieve_node.py`, `guard_node.py`):**
+  * **배치 임베딩 & 이중 검색 병합:** 재작성 `search_query`와 원문 `user_query`가 다를 때 `aembed_query_texts`로 일괄 임베딩 후 동시 검색해 `doc_id` 최고 점수 기준으로 병합하고, `PP`/`PS`/`OTHER` 등 재질 코드 질의에는 Chroma `material` 메타 필터를 적용합니다.
+  * **캐싱 & 빠른 가드 통과:** `(모델, 질의)` 기준 최대 256건 임베딩 캐시를 유지하고, 최고 유사도가 `fast_guard_pass_score`(0.60) 이상이면 LLM 판정 없이 통과, `min_relevance_score`(0.20) 미만이면 즉시 부족 처리합니다.
+* **MCP 도구 연동 (`src/mcp_client/client.py`, `mcp_server/server.py`):**
+  * `_collect_mcp_outputs()`가 `get_local_disposal_rule`(지자체 요일·시간) 및 `get_collection_point_info`(생활공간 거점)를 호출합니다.
+  * 기본은 프로세스 생성 비용이 없는 **인프로세스 호출(`mcp_use_inprocess=True`)**을 사용하며 `stdio` 모드 전환도 지원합니다.
+* **정형 가격 조회 (`price_lookup.py`, `price_node.py`):**
+  * 종량제(607행)·납부필증(309행)·대형폐기물(22,100행) 3종 서비스 후보 CSV를 직접 조회하며, 범위 규격(`3인용 소파` → `3~4인용`, `2인용 이상`)·붙여쓰기·동의어 매칭을 지원합니다.
+  * 가격 충돌 그룹, 용량 미확정 그룹, 데이터셋 미등록 시·군·구는 자동 확정이나 타 지역 오추천을 차단합니다.
+
+#### 5.4.5 스키마 · 저장소 및 보안 관리 (`src/schemas/`, `configs/settings.py`, `.env.example`, `.gitignore`)
+* **계약 스키마 (`src/schemas/`):** `query.py`(`ChatRequest`, `ChatTurn`, `ParsedQuery`), `frontend.py`(UI 메타·가격·세션 응답), `retrieval.py`(`RetrievedChunk`, `EvidenceCheckResult`), `response.py`(`FinalAnswer`, `Citation`)로 계층 간 입출력을 엄격히 검증합니다.
+* **활성 RAG 컬렉션 (`waste_rules_v2`):** `./data/chroma_db_v2`에 내·외부 7종 지식 **총 1,403건**(`external_local_rule` 222, `external_guide` 66, `internal` 18, `external_qa` 100, `external_mark` 25, `external_special_waste` 86, `external_recycling_dict` 886)을 적재합니다.
+* **시크릿 & 저장소 보안:** `.env`의 `OPENAI_API_KEY`는 `pydantic-settings`로 분리 로드하며 `_resolve_openai_api_key()`로 미설정·예시 키 호출을 사전 차단합니다. `.gitignore`로 `.env`, `*.sqlite3`, `data/processed/`, `data/chroma_db*` 커밋을 차단합니다.
 
 ---
 
