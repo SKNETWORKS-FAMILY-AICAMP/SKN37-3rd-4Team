@@ -6,7 +6,15 @@ from concurrent.futures import ThreadPoolExecutor
 import streamlit as st
 
 from backend_adapter import ask
+from easter_egg_game import render_chat_easter_egg
 from photo import clear_attachment, render_attachment
+
+_EGG_AVATARS = {
+    "siren": "🚨",
+    "comfort": "💚",
+    "fine": "💸",
+    "credits": "🎬",
+}
 
 EXAMPLES = (
     "페트병은 어떻게 버려?",
@@ -36,6 +44,7 @@ def reset_chat():
     st.session_state.messages = []
     st.session_state.pop("chat_queue", None)
     st.session_state.pop("pending", None)
+    st.session_state.pop("siren_alert_active", None)
     clear_attachment()
     for key in list(st.session_state):
         if key.startswith("feedback_"):
@@ -84,6 +93,8 @@ def render_waiting(request):
     messages = st.session_state.messages
     measurements = st.session_state.setdefault("chat_measurements", [])
     st.session_state.pop("chat_request")
+    if result.get("easter_egg") == "siren":
+        st.session_state["siren_alert_active"] = True
     messages.extend([request["message"], {**result, "role": "assistant", "content": result["answer"]}])
     if result["elapsed_seconds"] is not None:
         measurements.append({key: result[key] for key in ("elapsed_seconds", "tokens", "status")})
@@ -137,11 +148,13 @@ def render(region):
                 st.button(question, key=f"example_{i}", width="stretch", on_click=set_question, args=(question,))
 
         for i, message in enumerate(visible_messages):
-            avatar = "♻️" if message["role"] == "assistant" else None
+            egg_type = message.get("easter_egg")
+            avatar = _EGG_AVATARS.get(egg_type, "♻️") if message["role"] == "assistant" else None
             with st.chat_message(message["role"], avatar=avatar):
                 if image := message.get("image"):
                     st.image(image, width=180)
-                st.markdown(_escape_markdown_tildes(message["content"]))
+                if not (message["role"] == "assistant" and egg_type and render_chat_easter_egg(message)):
+                    st.markdown(_escape_markdown_tildes(message["content"]))
                 if message["role"] == "assistant":
                     render_sources(message)
                     st.radio(
