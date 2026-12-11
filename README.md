@@ -74,7 +74,9 @@
 
 ### 시연 영상
 
-- [🎬 Re:Cycle All 시연 영상 보기 (MP4)](docs/assets/recycle_all_demo.mp4)
+https://github.com/user-attachments/assets/e34408eb-3b40-4adb-9102-bf6ef2555e07
+
+
 
 아래 예시는 `docs/시연_시나리오_및_데모가이드.md`에 기록된 시나리오입니다.
 
