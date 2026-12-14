@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     embedding_model: str = "text-embedding-3-small"
     recycle_team_data_dir: str | None = None
     api_base_url: str | None = None
+    kakao_rest_api_key: str = ""
+    public_data_api_key: str = ""
+    collection_points_dir: str = "./data/raw/collection_points"
 
     chroma_persist_dir: str = "./data/chroma_db_v2"
     chroma_collection_name: str = "waste_rules_v2"

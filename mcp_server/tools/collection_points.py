@@ -91,7 +91,7 @@ COLLECTION_POINTS_DB: dict[str, list[dict[str, str]]] = {
 
 
 def lookup_collection_point(location: str) -> dict[str, Any]:
-    """시설 또는 지역 내 전용 수거함 위치 및 운영 정보를 조회합니다."""
+    """시설·지역 기준 기본 전용수거함 정보와 DB에 적재된 수거함 위치를 함께 조회합니다."""
     key = (location or "").strip()
     info = COLLECTION_POINTS_DB.get(key)
     matched_key = key
@@ -100,7 +100,24 @@ def lookup_collection_point(location: str) -> dict[str, Any]:
         if tail in COLLECTION_POINTS_DB:
             info = COLLECTION_POINTS_DB[tail]
             matched_key = tail
-    if not info:
+
+    points: list[dict[str, str]] = list(info or [])
+    try:
+        from src.services.collection_point_service import query_db_collection_points
+
+        if key and key != "전국":
+            for entry in query_db_collection_points(region=key, limit=5):
+                points.append(
+                    {
+                        "type": entry["category"],
+                        "location": f"{entry['name']} ({entry['address']})" if entry.get("address") else entry["name"],
+                        "note": entry.get("note") or entry.get("operating_hours") or "DB 등록 수거장소",
+                    }
+                )
+    except Exception:
+        pass
+
+    if not points:
         return {
             "found": False,
             "location": key,
@@ -109,5 +126,5 @@ def lookup_collection_point(location: str) -> dict[str, Any]:
     return {
         "found": True,
         "location": matched_key,
-        "points": info,
+        "points": points,
     }

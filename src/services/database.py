@@ -71,6 +71,26 @@ feedback_table = Table(
     Column("created_at", DateTime(timezone=True), nullable=False, index=True),
 )
 
+collection_points_table = Table(
+    "collection_points",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("category", String(64), nullable=False, index=True),
+    Column("name", String(200), nullable=False),
+    Column("address", String(300), nullable=False, default=""),
+    Column("sido", String(64), nullable=False, default="", index=True),
+    Column("sigungu", String(64), nullable=False, default="", index=True),
+    Column("dong", String(64), nullable=True, index=True),
+    Column("lat", Float, nullable=True, index=True),
+    Column("lng", Float, nullable=True, index=True),
+    Column("operating_hours", String(128), nullable=True),
+    Column("phone", String(64), nullable=True),
+    Column("source", String(64), nullable=False, default="public_csv", index=True),
+    Column("external_id", String(128), nullable=True, index=True),
+    Column("note", Text, nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, index=True),
+)
+
 _engine_lock = Lock()
 _engines: dict[str, Engine] = {}
 _initialized_urls: set[str] = set()

@@ -86,9 +86,74 @@ def _structured_price_response(question: str, region: dict) -> dict | None:
     return _response("\n\n".join(parts), citations=citations, status=status, _final_answer=ans)
 
 
+def _nearby_collection_response(question: str, selected: dict) -> dict | None:
+    from src.services.collection_point_service import (
+        detect_collection_category,
+        is_collection_location_query,
+        search_nearby_collection_points_sync,
+    )
+
+    if not is_collection_location_query(question):
+        return None
+
+    category = detect_collection_category(question)
+    region = dict(selected or {})
+    try:
+        region = _matching_region(question, region, dl.load_schedule())
+    except (OSError, ValueError, KeyError):
+        pass
+
+    dong_match = re.search(r"([가-힣0-9]+(?:동|읍|면))\b", question)
+    explicit_dong = dong_match.group(1) if dong_match else ""
+    if not region.get("district") and not explicit_dong:
+        return _clarify("어느 시·군·구(또는 읍·면·동) 기준인가요? 상단에서 지역을 설정하거나 질문에 지역명을 적어 주세요.")
+
+    region_text = " ".join(
+        str(region.get(k) or "").strip() for k in ("province", "district") if region.get(k)
+    ).strip()
+    dong_text = explicit_dong or str(region.get("neighborhood") or "").strip()
+
+    res = search_nearby_collection_points_sync(
+        category=category,
+        region=region_text or None,
+        dong=dong_text or None,
+        radius_m=2500,
+        limit=8,
+    )
+    title_target = category or "전용 수거장소"
+    area_label = " ".join(part for part in (region_text, dong_text) if part).strip() or "주변"
+    lines = [f"**{area_label} {title_target} 안내**"]
+
+    items = res.get("items") or []
+    if items:
+        for entry in items[:8]:
+            dist_part = f" ({entry['distance_m']}m)" if entry.get("distance_m") is not None else ""
+            addr_part = f" · {entry['address']}" if entry.get("address") else ""
+            phone_part = f" · ☎ {entry['phone']}" if entry.get("phone") else ""
+            note_part = f"\n  - {entry['note']}" if entry.get("note") else ""
+            lines.append(f"- **{entry['name']}**{dist_part} [{entry['category']}]{addr_part}{phone_part}{note_part}")
+    else:
+        lines.append("- 등록된 세부 수거함 위치가 아직 없어 공식 거점 기준으로 안내합니다.")
+
+    for guide in res.get("guidance") or []:
+        lines.append(f"- {guide}")
+
+    if res.get("map_search_url"):
+        lines.append(f"- [카카오맵에서 '{area_label} {title_target}' 검색하기]({res['map_search_url']})")
+
+    citations = [
+        {"title": entry["name"], "doc_id": entry.get("address") or entry["category"], "source_type": "collection_point"}
+        for entry in items[:5]
+    ]
+    return _response("\n\n".join(lines), citations=citations, status="answered")
+
+
 def _local_response(question: str, selected: dict) -> dict | None:
     # Schedule snapshots and referrals come directly from the source CSV.
     from src.services.price_lookup import is_price_query
+
+    if nearby := _nearby_collection_response(question, selected):
+        return nearby
 
     is_fee = bool(FEE_QUERY.search(question) or is_price_query(question))
     if not (is_fee or SCHEDULE_QUERY.search(question)):
@@ -631,6 +696,67 @@ def save_ui_feedback(
     except Exception:
         LOGGER.exception("답변 피드백 저장 실패")
         return False
+
+
+def find_nearby_collection_points(
+    *,
+    category: str | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
+    region: dict | None = None,
+    dong: str | None = None,
+    radius_m: int = 2000,
+    limit: int = 20,
+    include_external: bool = True,
+) -> dict:
+    from src.services.collection_point_service import search_nearby_collection_points_sync
+    from src.services.database import init_db
+
+    init_db()
+    region_text = _region_text_from_dict(region) or None
+    dong_text = (dong or (region or {}).get("neighborhood") or "").strip() or None
+    return search_nearby_collection_points_sync(
+        category=category,
+        lat=lat,
+        lng=lng,
+        region=region_text,
+        dong=dong_text,
+        radius_m=radius_m,
+        limit=limit,
+        include_external=include_external,
+    )
+
+
+def import_ui_collection_points_csv(
+    content: bytes,
+    *,
+    default_category: str | None = None,
+) -> dict:
+    from src.services.collection_point_service import import_collection_points_from_csv
+    from src.services.database import init_db
+
+    init_db()
+    return import_collection_points_from_csv(
+        content,
+        default_category=default_category,
+        source="public_csv",
+    )
+
+
+def create_ui_collection_point(**kwargs) -> dict:
+    from src.services.collection_point_service import upsert_collection_point
+    from src.services.database import init_db
+
+    init_db()
+    return upsert_collection_point(**kwargs)
+
+
+def delete_ui_collection_point(point_id: int) -> bool:
+    from src.services.collection_point_service import delete_collection_point
+    from src.services.database import init_db
+
+    init_db()
+    return delete_collection_point(point_id)
 
 
 def ask(
