@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import json
 import re
-from collections import OrderedDict
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+from sqlalchemy import delete, func, select
 
 from src.schemas.query import ChatRequest, ChatTurn
 from src.schemas.response import FinalAnswer
+from src.services.database import get_engine, sessions_table
 
 MAX_SESSIONS = 500
 MAX_TURNS_PER_SESSION = 20
@@ -35,34 +39,118 @@ class SessionRecord:
     turns: list[ChatTurn] = field(default_factory=list)
 
 
-_SESSIONS: OrderedDict[str, SessionRecord] = OrderedDict()
+def _now_utc() -> datetime:
+    return datetime.now(timezone.utc)
 
 
-def _get_or_create_record(session_id: str) -> SessionRecord:
-    record = _SESSIONS.get(session_id)
-    if record is None:
-        if len(_SESSIONS) >= MAX_SESSIONS:
-            _SESSIONS.popitem(last=False)
-        record = SessionRecord(session_id=session_id)
-        _SESSIONS[session_id] = record
-    else:
-        _SESSIONS.move_to_end(session_id)
-    return record
+def _row_to_record(row) -> SessionRecord:
+    raw_rules = json.loads(row.custom_rules_json or "[]")
+    raw_turns = json.loads(row.turns_json or "[]")
+    return SessionRecord(
+        session_id=row.session_id,
+        region=row.region,
+        facility=row.facility,
+        custom_space_name=row.custom_space_name,
+        custom_rules=[str(r) for r in raw_rules],
+        turns=[ChatTurn.model_validate(item) for item in raw_turns],
+    )
+
+
+def _save_record(record: SessionRecord) -> None:
+    engine = get_engine()
+    rules_json = json.dumps(record.custom_rules, ensure_ascii=False)
+    turns_json = json.dumps(
+        [turn.model_dump() for turn in record.turns[-MAX_TURNS_PER_SESSION:]],
+        ensure_ascii=False,
+    )
+    now = _now_utc()
+    with engine.begin() as conn:
+        existing = conn.execute(
+            select(sessions_table.c.session_id).where(
+                sessions_table.c.session_id == record.session_id
+            )
+        ).first()
+        if existing is None:
+            total = conn.execute(select(func.count()).select_from(sessions_table)).scalar_one()
+            if total >= MAX_SESSIONS:
+                excess = total - MAX_SESSIONS + 1
+                oldest_ids = [
+                    r[0]
+                    for r in conn.execute(
+                        select(sessions_table.c.session_id)
+                        .order_by(sessions_table.c.updated_at.asc())
+                        .limit(excess)
+                    ).all()
+                ]
+                if oldest_ids:
+                    conn.execute(
+                        delete(sessions_table).where(sessions_table.c.session_id.in_(oldest_ids))
+                    )
+            conn.execute(
+                sessions_table.insert().values(
+                    session_id=record.session_id,
+                    region=record.region,
+                    facility=record.facility,
+                    custom_space_name=record.custom_space_name,
+                    custom_rules_json=rules_json,
+                    turns_json=turns_json,
+                    updated_at=now,
+                )
+            )
+        else:
+            conn.execute(
+                sessions_table.update()
+                .where(sessions_table.c.session_id == record.session_id)
+                .values(
+                    region=record.region,
+                    facility=record.facility,
+                    custom_space_name=record.custom_space_name,
+                    custom_rules_json=rules_json,
+                    turns_json=turns_json,
+                    updated_at=now,
+                )
+            )
 
 
 def get_session_record(session_id: str) -> SessionRecord | None:
-    record = _SESSIONS.get(session_id)
-    if record is not None:
-        _SESSIONS.move_to_end(session_id)
+    sid = session_id.strip()
+    if not sid:
+        return None
+    engine = get_engine()
+    with engine.connect() as conn:
+        row = conn.execute(
+            select(sessions_table).where(sessions_table.c.session_id == sid)
+        ).first()
+        if row is None:
+            return None
+        return _row_to_record(row)
+
+
+def _get_or_create_record(session_id: str) -> SessionRecord:
+    existing = get_session_record(session_id)
+    if existing is not None:
+        return existing
+    record = SessionRecord(session_id=session_id.strip())
+    _save_record(record)
     return record
 
 
 def delete_session_record(session_id: str) -> bool:
-    return _SESSIONS.pop(session_id, None) is not None
+    sid = session_id.strip()
+    if not sid:
+        return False
+    engine = get_engine()
+    with engine.begin() as conn:
+        result = conn.execute(
+            delete(sessions_table).where(sessions_table.c.session_id == sid)
+        )
+        return (result.rowcount or 0) > 0
 
 
 def clear_all_sessions() -> None:
-    _SESSIONS.clear()
+    engine = get_engine()
+    with engine.begin() as conn:
+        conn.execute(delete(sessions_table))
 
 
 def _clean_followup_reply(text: str) -> str:
@@ -102,7 +190,11 @@ def _merge_clarification_query(
         return f"{prev_user_q} {cleaned_reply}".strip()
 
     # 2) 마크 재질 되묻기 ("OTHER 표시" 등): 분류 + 재질 코드를 결합해 재되묻기 방지
-    mark_match = re.match(r"^(HDPE|LDPE|OTHER|PET|PP|PS)\s*(?:표시|마크)?$", item, re.IGNORECASE)
+    mark_match = re.match(
+        r"^(HDPE|LDPE|OTHER|PET|PP|PS)\s*(?:표시|마크)?$",
+        item,
+        re.IGNORECASE,
+    )
     if mark_match:
         mat_code = mark_match.group(1).upper()
         if mat_code.lower() in cleaned_reply.lower():
@@ -124,26 +216,34 @@ def set_session_custom_rules(
     record = _get_or_create_record(session_id.strip())
     record.custom_rules = list(rules)
     record.custom_space_name = (space_name or "").strip() or None
+    _save_record(record)
     return record
 
 
 def clear_session_custom_rules(session_id: str) -> bool:
-    record = _SESSIONS.get(session_id.strip())
+    record = get_session_record(session_id)
     if record is None:
         return False
     had_rules = bool(record.custom_rules or record.custom_space_name)
     record.custom_rules = []
     record.custom_space_name = None
+    _save_record(record)
     return had_rules
 
 
 def resolve_turn_context(request: ChatRequest) -> tuple[str, str, str, str, list[str]]:
     """요청의 session_id / history를 바탕으로 (query, region, facility, custom_space_name, custom_rules)를 결정합니다."""
     session_id = (request.session_id or "").strip() or None
-    record = _SESSIONS.get(session_id) if session_id else None
+    record = get_session_record(session_id) if session_id else None
 
-    effective_region = request.region if request.region is not None else (record.region if record else None)
-    effective_facility = request.facility if request.facility is not None else (record.facility if record else None)
+    effective_region = (
+        request.region if request.region is not None else (record.region if record else None)
+    )
+    effective_facility = (
+        request.facility
+        if request.facility is not None
+        else (record.facility if record else None)
+    )
     effective_space_name = (
         request.custom_space_name
         if request.custom_space_name is not None
@@ -155,7 +255,9 @@ def resolve_turn_context(request: ChatRequest) -> tuple[str, str, str, str, list
         else (list(record.custom_rules) if record else [])
     )
 
-    turns: list[ChatTurn] = list(request.history) if request.history else (list(record.turns) if record else [])
+    turns: list[ChatTurn] = (
+        list(request.history) if request.history else (list(record.turns) if record else [])
+    )
     last_user = next((t for t in reversed(turns) if t.role == "user"), None)
     last_assistant = next((t for t in reversed(turns) if t.role == "assistant"), None)
 
@@ -191,7 +293,9 @@ def record_session_turn(
     if custom_rules:
         record.custom_rules = list(custom_rules)
 
-    summary_text = " ".join(answer.steps[:2]) if answer.steps else " ".join(answer.warnings[:1])
+    summary_text = (
+        " ".join(answer.steps[:2]) if answer.steps else " ".join(answer.warnings[:1])
+    )
     record.turns.append(ChatTurn(role="user", content=raw_query.strip()))
     record.turns.append(
         ChatTurn(
@@ -203,3 +307,4 @@ def record_session_turn(
     )
     if len(record.turns) > MAX_TURNS_PER_SESSION:
         record.turns = record.turns[-MAX_TURNS_PER_SESSION:]
+    _save_record(record)

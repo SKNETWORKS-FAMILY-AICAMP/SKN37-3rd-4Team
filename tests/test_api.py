@@ -178,6 +178,7 @@ def test_readiness_check_ready_and_unavailable(monkeypatch):
     assert body["checks"]["chroma"]["doc_count"] > 0
     assert body["checks"]["price_csv"]["ok"] is True
     assert body["checks"]["schedule_csv"]["ok"] is True
+    assert body["checks"]["database"]["ok"] is True
 
     monkeypatch.setattr(
         routes_module,

@@ -229,3 +229,60 @@ class EvaluationSummaryResponse(BaseModel):
 class ReadinessResponse(BaseModel):
     status: Literal["ready", "not_ready"]
     checks: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+
+class FeedbackRequest(BaseModel):
+    session_id: str | None = None
+    query: str = Field(..., min_length=1)
+    answer_summary: str = Field(default="")
+    rating: Literal["helpful", "unhelpful"]
+    comment: str | None = None
+    region: str | None = None
+    is_fallback: bool = False
+
+    @model_validator(mode="after")
+    def validate_non_blank_query(self) -> FeedbackRequest:
+        if not self.query.strip():
+            raise ValueError("query는 공백일 수 없습니다.")
+        self.query = self.query.strip()
+        return self
+
+
+class FeedbackResponse(BaseModel):
+    id: int
+    session_id: str | None = None
+    query: str
+    rating: Literal["helpful", "unhelpful"]
+    comment: str | None = None
+    created_at: str
+
+
+class FeedbackDetailEntry(BaseModel):
+    id: int
+    session_id: str | None = None
+    query: str
+    answer_summary: str = ""
+    rating: Literal["helpful", "unhelpful"]
+    comment: str | None = None
+    region: str | None = None
+    is_fallback: bool = False
+    created_at: str
+
+
+class FeedbackListResponse(BaseModel):
+    total: int = 0
+    items: list[FeedbackDetailEntry] = Field(default_factory=list)
+
+
+class AdminMetricsResponse(BaseModel):
+    total_sessions: int = 0
+    total_queries: int = 0
+    fallback_count: int = 0
+    fallback_rate: float = 0.0
+    avg_elapsed_ms: float = 0.0
+    helpful_count: int = 0
+    unhelpful_count: int = 0
+    helpful_rate: float = 0.0
+    top_regions: list[dict[str, Any]] = Field(default_factory=list)
+    recent_queries: list[dict[str, Any]] = Field(default_factory=list)
+    recent_unhelpful: list[FeedbackDetailEntry] = Field(default_factory=list)

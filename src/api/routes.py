@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from time import perf_counter
 from typing import Any, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
@@ -12,11 +13,15 @@ from src.graph.nodes.clarify_node import get_mark_table
 from src.graph.workflow import build_workflow
 from src.rag.vector_store import get_chroma_collection
 from src.schemas.frontend import (
+    AdminMetricsResponse,
     CustomRulesRequest,
     CustomRulesResponse,
     EvaluationSummaryResponse,
     FacilityMetaResponse,
     FaqListResponse,
+    FeedbackListResponse,
+    FeedbackRequest,
+    FeedbackResponse,
     FrontendOptionsResponse,
     ItemCatalogResponse,
     NeighborhoodMetaResponse,
@@ -31,6 +36,7 @@ from src.schemas.frontend import (
 )
 from src.schemas.query import ChatRequest, ChatTurn
 from src.schemas.response import FinalAnswer
+from src.services.analytics_service import get_admin_metrics, list_feedback, record_chat_log, submit_feedback
 from src.services.catalog_service import (
     faq_entries,
     get_recycle_marks,
@@ -39,6 +45,7 @@ from src.services.catalog_service import (
     search_faqs,
     search_items,
 )
+from src.services.database import check_db_connection, init_db
 from src.services.price_lookup import load_price_datasets
 from src.services.schedule_service import (
     get_region_schedule,
@@ -92,6 +99,7 @@ async def warmup_resources() -> None:
     """서버 기동 시 워크플로우·프롬프트·Chroma·마크표·메타·가격 CSV 캐시를 미리 워밍업합니다."""
     await get_workflow_app()
     for loader in (
+        init_db,
         load_prompts,
         get_chroma_collection,
         get_mark_table,
@@ -205,6 +213,13 @@ async def readiness_check() -> ReadinessResponse | JSONResponse:
         logger.warning("Readiness schedule_csv check failed: %s", exc)
         checks["schedule_csv"] = {"ok": False, "detail": type(exc).__name__}
 
+    try:
+        check_db_connection()
+        checks["database"] = {"ok": True}
+    except Exception as exc:
+        logger.warning("Readiness database check failed: %s", exc)
+        checks["database"] = {"ok": False, "detail": type(exc).__name__}
+
     all_ready = all(item.get("ok") is True for item in checks.values())
     payload = ReadinessResponse(
         status="ready" if all_ready else "not_ready",
@@ -218,7 +233,46 @@ async def readiness_check() -> ReadinessResponse | JSONResponse:
     return payload
 
 
-async def _execute_chat_request(request: ChatRequest) -> FinalAnswer:
+def _persist_turn_and_log(
+    *,
+    session_id: str | None,
+    raw_query: str,
+    region: str,
+    facility: str,
+    answer: FinalAnswer,
+    custom_space_name: str,
+    custom_rules: list[str],
+    elapsed_ms: float,
+    channel: Literal["chat", "stream", "vision"],
+) -> None:
+    record_session_turn(
+        session_id,
+        raw_query,
+        region,
+        facility,
+        answer,
+        custom_space_name=custom_space_name,
+        custom_rules=custom_rules,
+    )
+    try:
+        record_chat_log(
+            session_id=session_id,
+            query=raw_query,
+            region=region,
+            facility=facility,
+            answer=answer,
+            elapsed_ms=elapsed_ms,
+            channel=channel,
+        )
+    except Exception as exc:
+        logger.debug("chat_log 저장 건너뜀: %s", exc)
+
+
+async def _execute_chat_request(
+    request: ChatRequest,
+    channel: Literal["chat", "stream", "vision"] = "chat",
+) -> FinalAnswer:
+    started = perf_counter()
     initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(request)
 
     try:
@@ -237,14 +291,17 @@ async def _execute_chat_request(request: ChatRequest) -> FinalAnswer:
                 detail="최종 답변이 생성되지 않았습니다.",
             )
 
-        record_session_turn(
-            request.session_id,
-            request.query,
-            region,
-            facility,
-            answer,
+        elapsed_ms = (perf_counter() - started) * 1000.0
+        _persist_turn_and_log(
+            session_id=request.session_id,
+            raw_query=request.query,
+            region=region,
+            facility=facility,
+            answer=answer,
             custom_space_name=custom_space_name,
             custom_rules=custom_rules,
+            elapsed_ms=elapsed_ms,
+            channel=channel,
         )
 
         cited_ids = [c.doc_id for c in (getattr(answer, "citations", None) or [])]
@@ -355,11 +412,12 @@ async def chat_vision_endpoint(
         session_id=session_id,
         history=chat_turns,
     )
-    return await _execute_chat_request(chat_req)
+    return await _execute_chat_request(chat_req, channel="vision")
 
 
 @router.post("/chat/stream")
 async def chat_stream_endpoint(request: ChatRequest) -> StreamingResponse:
+    started = perf_counter()
     initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(request)
 
     async def event_generator():
@@ -389,14 +447,17 @@ async def chat_stream_endpoint(request: ChatRequest) -> StreamingResponse:
                 )
                 return
 
-            record_session_turn(
-                request.session_id,
-                request.query,
-                region,
-                facility,
-                final_answer,
+            elapsed_ms = (perf_counter() - started) * 1000.0
+            _persist_turn_and_log(
+                session_id=request.session_id,
+                raw_query=request.query,
+                region=region,
+                facility=facility,
+                answer=final_answer,
                 custom_space_name=custom_space_name,
                 custom_rules=custom_rules,
+                elapsed_ms=elapsed_ms,
+                channel="stream",
             )
             yield _sse_event("answer", final_answer.model_dump())
             yield _sse_event("done", {"ok": True})
@@ -569,3 +630,32 @@ async def catalog_faqs_endpoint(
 @router.get("/catalog/evaluation", response_model=EvaluationSummaryResponse)
 async def catalog_evaluation_endpoint() -> EvaluationSummaryResponse:
     return EvaluationSummaryResponse.model_validate(get_team_evaluation())
+
+
+@router.post("/feedback", response_model=FeedbackResponse, status_code=status.HTTP_201_CREATED)
+async def submit_feedback_endpoint(request: FeedbackRequest) -> FeedbackResponse:
+    saved = submit_feedback(
+        session_id=request.session_id,
+        query=request.query,
+        answer_summary=request.answer_summary,
+        rating=request.rating,
+        comment=request.comment,
+        region=request.region,
+        is_fallback=request.is_fallback,
+    )
+    return FeedbackResponse.model_validate(saved)
+
+
+@router.get("/admin/feedback", response_model=FeedbackListResponse)
+async def admin_feedback_endpoint(
+    rating: Literal["helpful", "unhelpful"] | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> FeedbackListResponse:
+    return FeedbackListResponse.model_validate(list_feedback(rating=rating, limit=limit))
+
+
+@router.get("/admin/metrics", response_model=AdminMetricsResponse)
+async def admin_metrics_endpoint(
+    recent_limit: int = Query(default=20, ge=1, le=100),
+) -> AdminMetricsResponse:
+    return AdminMetricsResponse.model_validate(get_admin_metrics(recent_limit=recent_limit))
