@@ -1044,7 +1044,7 @@ async def nearby_collection_points_endpoint(
     region: str | None = Query(default=None, description="시·도 또는 시·군·구 (예: 서울특별시 강남구)"),
     dong: str | None = Query(default=None, description="읍·면·동 이름 (예: 역삼동)"),
     radius_m: int = Query(default=2000, ge=100, le=20000),
-    limit: int = Query(default=20, ge=1, le=50),
+    limit: int = Query(default=20, ge=1, le=200),
     include_external: bool = Query(default=True),
     lang: str = Query(default="ko", description="안내 문구 언어 (ko, en, zh-CN, zh-TW, vi, th, ja, uz, ru)"),
 ) -> NearbyCollectionPointsResponse:
