@@ -218,3 +218,49 @@ def test_ui_adapter_and_chatbot_multilingual_flow(monkeypatch) -> None:
     app_test = AppTest.from_file(Path(__file__).resolve().parents[1] / "ui" / "app.py", default_timeout=20).run()
     assert not app_test.exception
     assert app_test.selectbox(key="chat_lang_code").value == "auto"
+
+
+async def test_i18n_structured_parse_uses_valid_parse_kwargs() -> None:
+    from types import SimpleNamespace
+    from src.services.i18n_service import prepare_korean_query, translate_final_answer
+
+    captured_calls: list[dict] = []
+
+    class _FakeCompletions:
+        async def parse(self, **kwargs):
+            captured_calls.append(kwargs)
+            schema = kwargs["response_format"]
+            if schema.__name__ == "_NormalizedKoreanQuery":
+                parsed = schema(korean_query="페트병 어떻게 버려?")
+            else:
+                parsed = schema(
+                    item="PET bottle (페트병)",
+                    disposal_category="Plastic (플라스틱류)",
+                    steps=["Remove label and compress."],
+                    warnings=["Rinse before disposal."],
+                    local_or_facility_note=None,
+                )
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(parsed=parsed))],
+                usage=None,
+            )
+
+    fake_client = SimpleNamespace(
+        beta=SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions()))
+    )
+
+    ko_q = await prepare_korean_query("How do I recycle a PET bottle?", client=fake_client)
+    assert ko_q == "페트병 어떻게 버려?"
+
+    translated = await translate_final_answer(
+        FinalAnswer(
+            item="페트병",
+            disposal_category="플라스틱류",
+            steps=["라벨을 떼고 압축해 배출하세요."],
+            warnings=["깨끗이 헹궈서 버리세요."],
+        ),
+        "en",
+        client=fake_client,
+    )
+    assert translated.item == "PET bottle (페트병)"
+    assert all("temperature" not in call for call in captured_calls)

@@ -198,7 +198,7 @@ async def _run_structured_parse(
     client=None,
 ) -> Any:
     model_name = getattr(settings, "finetuned_parser_model", settings.base_llm_model)
-    kwargs = build_parse_kwargs(model_name, temperature=0.0)
+    kwargs = build_parse_kwargs(model_name)
 
     if client is not None:
         completion = await client.beta.chat.completions.parse(
