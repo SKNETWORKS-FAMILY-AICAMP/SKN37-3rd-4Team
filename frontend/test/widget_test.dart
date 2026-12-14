@@ -19,7 +19,7 @@ void main() {
         return http.StreamedResponse(
           Stream.value(
             utf8.encode(
-              '{"status":"ready","database_ok":true,"chroma_ok":true,"chroma_count":320}',
+              '{"status":"ready","checks":{"database":{"ok":true},"chroma":{"ok":true,"doc_count":320}}}',
             ),
           ),
           200,

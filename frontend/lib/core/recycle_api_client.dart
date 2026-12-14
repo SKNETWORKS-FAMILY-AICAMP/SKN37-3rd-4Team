@@ -118,11 +118,14 @@ class RecycleApiClient {
           .timeout(const Duration(seconds: 5));
       if (readyResp.statusCode == 200) {
         final data = jsonDecode(utf8.decode(readyResp.bodyBytes)) as Map<String, dynamic>;
-        final chromaCount = data['chroma_count'];
+        final checks = (data['checks'] as Map?)?.cast<String, dynamic>() ?? const {};
+        final dbCheck = (checks['database'] as Map?)?.cast<String, dynamic>() ?? const {};
+        final chromaCheck = (checks['chroma'] as Map?)?.cast<String, dynamic>() ?? const {};
+        final chromaCount = chromaCheck['doc_count'] ?? data['chroma_count'];
         return BackendHealth(
           isHealthy: data['status'] == 'ready',
-          databaseOk: data['database_ok'] == true,
-          chromaOk: data['chroma_ok'] == true,
+          databaseOk: dbCheck['ok'] == true || data['database_ok'] == true,
+          chromaOk: chromaCheck['ok'] == true || data['chroma_ok'] == true,
           collectionCount: chromaCount is num ? chromaCount.toInt() : 0,
         );
       }
