@@ -101,6 +101,14 @@ class RecycleApiClient {
         .toList();
   }
 
+  Future<ReverseGeocodeResult> reverseGeocode(double lat, double lng) async {
+    final data = await _getJson('/meta/reverse-geocode', {
+      'lat': lat.toString(),
+      'lng': lng.toString(),
+    });
+    return ReverseGeocodeResult.fromJson(data);
+  }
+
   Future<RegionSchedule> fetchSchedule(RegionSelection region) async {
     final params = <String, String>{};
     if (region.province.isNotEmpty) params['province'] = region.province;

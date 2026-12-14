@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'core/location_service.dart';
 import 'core/recycle_api_client.dart';
 import 'features/easter_eggs/easter_egg.dart';
 import 'features/home/chat_section.dart';
@@ -13,10 +14,14 @@ void main() {
 }
 
 class RecycleAllApp extends StatelessWidget {
-  RecycleAllApp({super.key, RecycleApiClient? apiClient})
-      : apiClient = apiClient ?? RecycleApiClient();
+  RecycleAllApp({
+    super.key,
+    RecycleApiClient? apiClient,
+    this.locationFetcher,
+  }) : apiClient = apiClient ?? RecycleApiClient();
 
   final RecycleApiClient apiClient;
+  final GpsLocationFetcher? locationFetcher;
 
   @override
   Widget build(BuildContext context) {
@@ -30,15 +35,23 @@ class RecycleAllApp extends StatelessWidget {
           surface: const Color(0xFFF6FAF7),
         ),
       ),
-      home: MainShellPage(apiClient: apiClient),
+      home: MainShellPage(
+        apiClient: apiClient,
+        locationFetcher: locationFetcher,
+      ),
     );
   }
 }
 
 class MainShellPage extends StatefulWidget {
-  const MainShellPage({super.key, required this.apiClient});
+  const MainShellPage({
+    super.key,
+    required this.apiClient,
+    this.locationFetcher,
+  });
 
   final RecycleApiClient apiClient;
+  final GpsLocationFetcher? locationFetcher;
 
   @override
   State<MainShellPage> createState() => _MainShellPageState();
@@ -75,6 +88,7 @@ class _MainShellPageState extends State<MainShellPage> {
       context,
       apiClient: widget.apiClient,
       current: _region,
+      locationFetcher: widget.locationFetcher,
     );
     if (picked != null && mounted) {
       setState(() => _region = picked);
@@ -199,6 +213,7 @@ class _MainShellPageState extends State<MainShellPage> {
                     SearchPage(
                       apiClient: widget.apiClient,
                       region: _region,
+                      locationFetcher: widget.locationFetcher,
                     ),
                     PerformancePage(
                       apiClient: widget.apiClient,

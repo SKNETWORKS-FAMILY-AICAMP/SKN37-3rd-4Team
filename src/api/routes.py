@@ -38,6 +38,7 @@ from src.schemas.frontend import (
     RecycleMarksResponse,
     RegionMetaResponse,
     RegionScheduleResponse,
+    ReverseGeocodeResponse,
     SessionHistoryResponse,
     SessionListResponse,
     SessionUpdateRequest,
@@ -73,6 +74,7 @@ from src.services.i18n_service import (
 from src.services.collection_point_service import (
     delete_collection_point,
     import_collection_points_from_csv,
+    reverse_geocode_coords,
     search_nearby_collection_points,
     upsert_collection_point,
 )
@@ -953,6 +955,15 @@ async def meta_neighborhoods_endpoint(
         total=len(neighborhoods),
         neighborhoods=neighborhoods,
     )
+
+
+@router.get("/meta/reverse-geocode", response_model=ReverseGeocodeResponse)
+async def reverse_geocode_endpoint(
+    lat: float = Query(..., ge=-90.0, le=90.0),
+    lng: float = Query(..., ge=-180.0, le=180.0),
+) -> ReverseGeocodeResponse:
+    init_db()
+    return ReverseGeocodeResponse.model_validate(await reverse_geocode_coords(lat, lng))
 
 
 @router.get("/schedule", response_model=RegionScheduleResponse)

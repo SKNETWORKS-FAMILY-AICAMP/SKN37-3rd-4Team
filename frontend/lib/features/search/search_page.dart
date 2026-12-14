@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/location_service.dart';
 import '../../core/recycle_api_client.dart';
 
 enum SearchSubTab { items, marks, faqs, nearby }
@@ -13,10 +14,12 @@ class SearchPage extends StatefulWidget {
     super.key,
     required this.apiClient,
     required this.region,
+    this.locationFetcher,
   });
 
   final RecycleApiClient apiClient;
   final RegionSelection region;
+  final GpsLocationFetcher? locationFetcher;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -53,6 +56,7 @@ class _SearchPageState extends State<SearchPage> {
             SearchSubTab.nearby => _NearbyPlacesView(
                 apiClient: widget.apiClient,
                 region: widget.region,
+                locationFetcher: widget.locationFetcher,
               ),
           },
         ),
@@ -405,10 +409,12 @@ class _NearbyPlacesView extends StatefulWidget {
   const _NearbyPlacesView({
     required this.apiClient,
     required this.region,
+    this.locationFetcher,
   });
 
   final RecycleApiClient apiClient;
   final RegionSelection region;
+  final GpsLocationFetcher? locationFetcher;
 
   @override
   State<_NearbyPlacesView> createState() => _NearbyPlacesViewState();
@@ -440,6 +446,9 @@ class _NearbyPlacesViewState extends State<_NearbyPlacesView> {
   String _category = '전체';
   String _radiusLabel = '2km';
   bool _useCoords = false;
+  bool _locatingGps = false;
+  LatLng? _myGpsCoords;
+  String? _gpsError;
   NearbyCollectionResult? _result;
   CollectionPoint? _selectedPoint;
   bool _loading = true;
@@ -521,15 +530,43 @@ class _NearbyPlacesViewState extends State<_NearbyPlacesView> {
     await _load();
   }
 
+  Future<void> _useMyGps() async {
+    setState(() {
+      _locatingGps = true;
+      _gpsError = null;
+    });
+    try {
+      final fetcher = widget.locationFetcher ?? fetchCurrentGpsCoordinates;
+      final coords = await fetcher();
+      if (!mounted) return;
+      setState(() {
+        _latController.text = coords.lat.toStringAsFixed(5);
+        _lngController.text = coords.lng.toStringAsFixed(5);
+        _useCoords = true;
+        _myGpsCoords = LatLng(coords.lat, coords.lng);
+        _locatingGps = false;
+      });
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _locatingGps = false;
+        _gpsError = '$e';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = _result?.items ?? const <CollectionPoint>[];
     final coordItems = items.where((p) => p.lat != null && p.lng != null).toList();
     final centerLat = _result?.centerLat ??
+        _myGpsCoords?.latitude ??
         (coordItems.isNotEmpty
             ? coordItems.map((e) => e.lat!).reduce((a, b) => a + b) / coordItems.length
             : 37.5665);
     final centerLng = _result?.centerLng ??
+        _myGpsCoords?.longitude ??
         (coordItems.isNotEmpty
             ? coordItems.map((e) => e.lng!).reduce((a, b) => a + b) / coordItems.length
             : 126.9780);
@@ -583,13 +620,38 @@ class _NearbyPlacesViewState extends State<_NearbyPlacesView> {
             ),
           ],
         ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _locatingGps ? null : _useMyGps,
+          icon: _locatingGps
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.my_location, size: 18),
+          label: Text(
+            _locatingGps ? '현재 위치 확인 중...' : '현재 내 위치(GPS)로 주변 찾기',
+          ),
+        ),
+        if (_gpsError != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            _gpsError!,
+            style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+          ),
+        ],
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
           dense: true,
           title: const Text('GPS 좌표(위도·경도)로 직접 조회'),
           value: _useCoords,
           onChanged: (v) {
-            setState(() => _useCoords = v ?? false);
+            final enabled = v ?? false;
+            setState(() {
+              _useCoords = enabled;
+              if (!enabled) _myGpsCoords = null;
+            });
             _load();
           },
         ),
@@ -636,12 +698,13 @@ class _NearbyPlacesViewState extends State<_NearbyPlacesView> {
             style: const TextStyle(fontSize: 12, color: Colors.black54),
           ),
           const SizedBox(height: 8),
-          if (coordItems.isNotEmpty) ...[
+          if (coordItems.isNotEmpty || _myGpsCoords != null) ...[
             SizedBox(
               height: 300,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: FlutterMap(
+                  key: ValueKey('${centerLat.toStringAsFixed(4)},${centerLng.toStringAsFixed(4)}'),
                   options: MapOptions(
                     initialCenter: LatLng(centerLat, centerLng),
                     initialZoom: 13.5,
@@ -652,28 +715,54 @@ class _NearbyPlacesViewState extends State<_NearbyPlacesView> {
                       userAgentPackageName: 'com.recycleall.recycle_all_app',
                     ),
                     MarkerLayer(
-                      markers: coordItems.map((pt) {
-                        final isSel = _selectedPoint == pt;
-                        final color = _pinColors[pt.category] ?? const Color(0xFF4B5563);
-                        return Marker(
-                          point: LatLng(pt.lat!, pt.lng!),
-                          width: isSel ? 22 : 12,
-                          height: isSel ? 22 : 12,
-                          child: GestureDetector(
-                            onTap: () => setState(() => _selectedPoint = pt),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: color,
-                                shape: BoxShape.circle,
-                                border: Border.all(
+                      markers: [
+                        ...coordItems.map((pt) {
+                          final isSel = _selectedPoint == pt;
+                          final color = _pinColors[pt.category] ?? const Color(0xFF4B5563);
+                          return Marker(
+                            point: LatLng(pt.lat!, pt.lng!),
+                            width: isSel ? 22 : 12,
+                            height: isSel ? 22 : 12,
+                            child: GestureDetector(
+                              onTap: () => setState(() => _selectedPoint = pt),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: color,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: isSel ? 2.5 : 1.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                        if (_myGpsCoords != null)
+                          Marker(
+                            point: _myGpsCoords!,
+                            width: 24,
+                            height: 24,
+                            child: Tooltip(
+                              message: '내 현재 위치',
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF2563EB),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white, width: 2.5),
+                                  boxShadow: const [
+                                    BoxShadow(color: Colors.black26, blurRadius: 4),
+                                  ],
+                                ),
+                                child: const Icon(
+                                  Icons.my_location,
+                                  size: 13,
                                   color: Colors.white,
-                                  width: isSel ? 2.5 : 1.5,
                                 ),
                               ),
                             ),
                           ),
-                        );
-                      }).toList(),
+                      ],
                     ),
                   ],
                 ),

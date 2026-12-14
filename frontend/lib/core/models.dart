@@ -528,3 +528,35 @@ class EvaluationSummary {
   final double sampleSeconds;
   final List<Map<String, dynamic>> cases;
 }
+
+class ReverseGeocodeResult {
+  const ReverseGeocodeResult({
+    required this.matched,
+    required this.province,
+    required this.district,
+    required this.neighborhood,
+    required this.source,
+    required this.message,
+    this.distanceM,
+  });
+
+  factory ReverseGeocodeResult.fromJson(Map<String, dynamic> json) {
+    return ReverseGeocodeResult(
+      matched: json['matched'] == true,
+      province: (json['province'] ?? '').toString(),
+      district: (json['district'] ?? '').toString(),
+      neighborhood: (json['neighborhood'] ?? '').toString(),
+      source: (json['source'] ?? 'none').toString(),
+      distanceM: (json['distance_m'] as num?)?.toInt(),
+      message: (json['message'] ?? '').toString(),
+    );
+  }
+
+  final bool matched;
+  final String province;
+  final String district;
+  final String neighborhood;
+  final String source;
+  final int? distanceM;
+  final String message;
+}

@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/location_service.dart';
 import '../core/recycle_api_client.dart';
 
 Future<RegionSelection?> showRegionPickerSheet(
   BuildContext context, {
   required RecycleApiClient apiClient,
   required RegionSelection current,
+  GpsLocationFetcher? locationFetcher,
 }) async {
   return showModalBottomSheet<RegionSelection>(
     context: context,
@@ -14,6 +16,7 @@ Future<RegionSelection?> showRegionPickerSheet(
     builder: (ctx) => _RegionPickerContent(
       apiClient: apiClient,
       initial: current,
+      locationFetcher: locationFetcher,
     ),
   );
 }
@@ -22,10 +25,12 @@ class _RegionPickerContent extends StatefulWidget {
   const _RegionPickerContent({
     required this.apiClient,
     required this.initial,
+    this.locationFetcher,
   });
 
   final RecycleApiClient apiClient;
   final RegionSelection initial;
+  final GpsLocationFetcher? locationFetcher;
 
   @override
   State<_RegionPickerContent> createState() => _RegionPickerContentState();
@@ -38,6 +43,9 @@ class _RegionPickerContentState extends State<_RegionPickerContent> {
   String? _district;
   String _neighborhood = '전체';
   bool _loading = true;
+  bool _locatingGps = false;
+  String? _gpsStatus;
+  bool _gpsStatusIsError = false;
   String? _error;
 
   @override
@@ -89,6 +97,60 @@ class _RegionPickerContentState extends State<_RegionPickerContent> {
     }
   }
 
+  Future<void> _detectRegionFromGps() async {
+    setState(() {
+      _locatingGps = true;
+      _gpsStatus = null;
+      _gpsStatusIsError = false;
+    });
+    try {
+      final fetcher = widget.locationFetcher ?? fetchCurrentGpsCoordinates;
+      final coords = await fetcher();
+      final res = await widget.apiClient.reverseGeocode(coords.lat, coords.lng);
+      if (!mounted) return;
+      if (!res.matched || res.province.isEmpty || res.district.isEmpty) {
+        setState(() {
+          _locatingGps = false;
+          _gpsStatus = res.message.isNotEmpty
+              ? res.message
+              : '현재 좌표로 행정구역을 찾지 못했습니다.';
+          _gpsStatusIsError = true;
+        });
+        return;
+      }
+
+      final sidoList = _meta?.sidoMap.keys.toList() ?? const <String>[];
+      final provMatch = sidoList.contains(res.province) ? res.province : null;
+      final distList = provMatch != null
+          ? (_meta?.sidoMap[provMatch] ?? const <String>[])
+          : const <String>[];
+      final distMatch = distList.contains(res.district) ? res.district : null;
+
+      setState(() {
+        if (provMatch != null) _province = provMatch;
+        if (distMatch != null) _district = distMatch;
+        _neighborhood =
+            res.neighborhood.isNotEmpty ? res.neighborhood : '전체';
+      });
+      if (_province != null && _district != null) {
+        await _loadNeighborhoods(_province!, _district!);
+      }
+      if (!mounted) return;
+      setState(() {
+        _locatingGps = false;
+        _gpsStatus = res.message;
+        _gpsStatusIsError = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _locatingGps = false;
+        _gpsStatus = '$e';
+        _gpsStatusIsError = true;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final sidoList = (_meta?.sidoMap.keys.toList() ?? [])..sort();
@@ -119,6 +181,32 @@ class _RegionPickerContentState extends State<_RegionPickerContent> {
           else if (_error != null)
             Text(_error!, style: const TextStyle(color: Colors.red))
           else ...[
+            OutlinedButton.icon(
+              onPressed: _locatingGps ? null : _detectRegionFromGps,
+              icon: _locatingGps
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.my_location, size: 18),
+              label: Text(
+                _locatingGps ? '현재 위치 확인 중...' : '현재 위치(GPS)로 우리 동네 찾기',
+              ),
+            ),
+            if (_gpsStatus != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _gpsStatus!,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _gpsStatusIsError
+                      ? Colors.red.shade700
+                      : const Color(0xFF1B5E20),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               initialValue: sidoList.contains(_province) ? _province : null,
               decoration: const InputDecoration(

@@ -974,3 +974,164 @@ def search_nearby_collection_points_sync(**kwargs: Any) -> dict[str, Any]:
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         return pool.submit(lambda: asyncio.run(search_nearby_collection_points(**kwargs))).result()
+
+
+async def _reverse_geocode_kakao(lat: float, lng: float) -> tuple[str, str, str] | None:
+    api_key = (getattr(settings, "kakao_rest_api_key", "") or "").strip()
+    if not api_key:
+        return None
+    headers = {"Authorization": f"KakaoAK {api_key}"}
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                "https://dapi.kakao.com/v2/local/geo/coord2regioncode.json",
+                headers=headers,
+                params={"x": str(lng), "y": str(lat)},
+            )
+            if not resp.is_success:
+                return None
+            docs = resp.json().get("documents") or []
+            if not docs:
+                return None
+            chosen = next((doc for doc in docs if doc.get("region_type") == "H"), docs[0])
+            return (
+                str(chosen.get("region_1depth_name") or "").strip(),
+                str(chosen.get("region_2depth_name") or "").strip(),
+                str(chosen.get("region_3depth_name") or "").strip(),
+            )
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        logger.warning("카카오 역지오코딩 호출 실패: %s", exc)
+        return None
+
+
+def _reverse_geocode_from_db(lat: float, lng: float, radius_m: int = 15000) -> tuple[str, str, str, int] | None:
+    ensure_default_collection_points_loaded()
+    dlat = radius_m / 111_000.0
+    dlng = radius_m / (111_000.0 * max(0.2, math.cos(math.radians(lat))))
+    stmt = select(collection_points_table).where(
+        and_(
+            collection_points_table.c.lat.is_not(None),
+            collection_points_table.c.lng.is_not(None),
+            collection_points_table.c.lat >= lat - dlat,
+            collection_points_table.c.lat <= lat + dlat,
+            collection_points_table.c.lng >= lng - dlng,
+            collection_points_table.c.lng <= lng + dlng,
+        )
+    )
+    engine = get_engine()
+    with engine.connect() as conn:
+        rows = conn.execute(stmt).all()
+
+    best: tuple[int, Any] | None = None
+    for row in rows:
+        if row.lat is None or row.lng is None:
+            continue
+        dist = haversine_distance_m(lat, lng, row.lat, row.lng)
+        if dist > radius_m:
+            continue
+        if best is None or dist < best[0]:
+            best = (dist, row)
+
+    if best is None:
+        return None
+    dist, row = best
+    sido = str(row.sido or "").strip()
+    sigungu = str(row.sigungu or "").strip()
+    dong = str(row.dong or "").strip()
+    if not sido or not sigungu:
+        parsed_sido, parsed_sigungu, parsed_dong = _split_korean_address(str(row.address or ""))
+        sido = sido or parsed_sido
+        sigungu = sigungu or parsed_sigungu
+        dong = dong or parsed_dong
+    return sido, sigungu, dong, dist
+
+
+def _normalize_to_schedule_region(
+    raw_province: str,
+    raw_district: str,
+    raw_neighborhood: str,
+) -> tuple[str, str, str]:
+    from src.services.schedule_service import list_neighborhoods, load_schedule
+
+    schedule = load_schedule()
+    norm_prov = _normalize_sido_token(raw_province)
+    prov_rows = schedule[schedule["시도명"] == norm_prov]
+    if prov_rows.empty and norm_prov:
+        prov_rows = schedule[schedule["시도명"].str.contains(re.escape(norm_prov), na=False)]
+    if prov_rows.empty:
+        return norm_prov, raw_district.strip(), raw_neighborhood.strip()
+
+    matched_prov = str(prov_rows.iloc[0]["시도명"])
+    clean_dist = " ".join(raw_district.split()).strip()
+    available_districts = sorted({str(val).strip() for val in prov_rows["시군구명"].dropna()})
+
+    matched_dist = ""
+    if clean_dist in available_districts:
+        matched_dist = clean_dist
+    else:
+        compact_dist = clean_dist.replace(" ", "")
+        for cand in available_districts:
+            if cand.replace(" ", "") == compact_dist:
+                matched_dist = cand
+                break
+        if not matched_dist and clean_dist:
+            for cand in available_districts:
+                if clean_dist in cand or cand in clean_dist:
+                    matched_dist = cand
+                    break
+
+    matched_dong = ""
+    clean_dong = raw_neighborhood.strip()
+    if matched_dist and clean_dong:
+        neighborhoods = list_neighborhoods(matched_prov, matched_dist, schedule=schedule)
+        if clean_dong in neighborhoods:
+            matched_dong = clean_dong
+        else:
+            stem = re.sub(r"[0-9]+", "", clean_dong)
+            for nb in neighborhoods:
+                if clean_dong in nb or nb in clean_dong or (stem and nb.startswith(stem)):
+                    matched_dong = nb
+                    break
+
+    return matched_prov, matched_dist or clean_dist, matched_dong
+
+
+async def reverse_geocode_coords(lat: float, lng: float) -> dict[str, Any]:
+    """GPS 위도·경도를 시·도 / 시·군·구 / 읍·면·동으로 역지오코딩하고 배출일정 지역명과 정규화합니다."""
+    kakao_hit = await _reverse_geocode_kakao(lat, lng)
+    if kakao_hit is not None:
+        raw_prov, raw_dist, raw_dong = kakao_hit
+        source = "kakao_local"
+        distance_m = None
+    else:
+        db_hit = _reverse_geocode_from_db(lat, lng)
+        if db_hit is None:
+            return {
+                "matched": False,
+                "province": "",
+                "district": "",
+                "neighborhood": "",
+                "source": "none",
+                "distance_m": None,
+                "message": "현재 좌표 주변의 등록 지역 정보를 찾지 못했습니다. 상단에서 시·도/시·군·구를 직접 선택해 주세요.",
+            }
+        raw_prov, raw_dist, raw_dong, distance_m = db_hit
+        source = "db_nearest"
+
+    province, district, neighborhood = _normalize_to_schedule_region(raw_prov, raw_dist, raw_dong)
+    matched = bool(province and district)
+    label = " ".join(part for part in (province, district, neighborhood) if part).strip()
+    message = (
+        f"현재 위치가 '{label}'(으)로 감지되었습니다."
+        if matched
+        else "행정구역을 정확히 매칭하지 못했습니다."
+    )
+    return {
+        "matched": matched,
+        "province": province,
+        "district": district,
+        "neighborhood": neighborhood,
+        "source": source,
+        "distance_m": distance_m,
+        "message": message,
+    }
