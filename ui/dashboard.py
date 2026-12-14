@@ -1,31 +1,16 @@
 import json
-import re
 
 import streamlit as st
 
 from data_loader import ROOT
+from src.services.catalog_service import get_team_evaluation
 import team_evaluation
 
 
 @st.cache_data
 def load_team_evaluation():
-    report_path = ROOT / "docs" / "시스템 아키텍쳐.md"
-    cases_path = ROOT / "data" / "fine_tuning" / "eval_cases.json"
-    report = report_path.read_text(encoding="utf-8-sig")
-    cases = json.loads(cases_path.read_text(encoding="utf-8-sig"))
-    score = re.search(r"평가 스위트.*?\*\*(\d+)/(\d+)(?:\s*및\s*\d+/\d+)?\s*통과", report)
-    latency = re.search(r"노드별 레이턴시.*?\*\*총 ([\d.]+)s\*\*", report)
-    if latency:
-        sample_seconds = float(latency[1])
-    else:
-        rag_latency = re.search(r"단일·OOD RAG\s*([\d.]+)\\?~([\d.]+)s", report)
-        if not rag_latency:
-            raise ValueError("평가 보고서 형식 확인 필요")
-        sample_seconds = float(rag_latency[1])
-    if not score:
-        raise ValueError("평가 보고서 형식 확인 필요")
-    passed, total = map(int, score.groups())
-    return passed, total, sample_seconds, cases
+    data = get_team_evaluation()
+    return data["passed"], data["total"], data["sample_seconds"], data["cases"]
 
 
 def render():

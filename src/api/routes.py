@@ -5,7 +5,7 @@ import json
 import logging
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 
 from src.graph.nodes.clarify_node import get_mark_table
@@ -14,17 +14,37 @@ from src.rag.vector_store import get_chroma_collection
 from src.schemas.frontend import (
     CustomRulesRequest,
     CustomRulesResponse,
+    EvaluationSummaryResponse,
     FacilityMetaResponse,
+    FaqListResponse,
     FrontendOptionsResponse,
+    ItemCatalogResponse,
+    NeighborhoodMetaResponse,
     PriceFiltersResponse,
     PriceLookupRequest,
     PriceLookupResponse,
+    RecycleMarksResponse,
     RegionMetaResponse,
+    RegionScheduleResponse,
     SessionHistoryResponse,
 )
-from src.schemas.query import ChatRequest
+from src.schemas.query import ChatRequest, ChatTurn
 from src.schemas.response import FinalAnswer
+from src.services.catalog_service import (
+    faq_entries,
+    get_recycle_marks,
+    get_team_evaluation,
+    load_items,
+    search_faqs,
+    search_items,
+)
 from src.services.price_lookup import load_price_datasets
+from src.services.schedule_service import (
+    get_region_schedule,
+    list_neighborhoods,
+    load_schedule,
+)
+from src.services.vision_service import interpret_multimodal_query, validate_photo
 from src.services.session_store import (
     clear_session_custom_rules,
     delete_session_record,
@@ -75,6 +95,9 @@ async def warmup_resources() -> None:
         get_chroma_collection,
         get_mark_table,
         load_price_datasets,
+        load_schedule,
+        load_items,
+        faq_entries,
         get_region_metadata,
         get_facility_metadata,
         get_async_openai_client,
@@ -140,8 +163,7 @@ async def health_check() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@router.post("/chat", response_model=FinalAnswer, status_code=status.HTTP_200_OK)
-async def chat_endpoint(request: ChatRequest) -> FinalAnswer:
+async def _execute_chat_request(request: ChatRequest) -> FinalAnswer:
     initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(request)
 
     try:
@@ -192,6 +214,93 @@ async def chat_endpoint(request: ChatRequest) -> FinalAnswer:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="질의 처리 중 내부 오류가 발생했습니다.",
         ) from exc
+
+
+@router.post("/chat", response_model=FinalAnswer, status_code=status.HTTP_200_OK)
+async def chat_endpoint(request: ChatRequest) -> FinalAnswer:
+    return await _execute_chat_request(request)
+
+
+@router.post("/chat/vision", response_model=FinalAnswer, status_code=status.HTTP_200_OK)
+async def chat_vision_endpoint(
+    query: str = Form(default=""),
+    region: str | None = Form(default=None),
+    facility: str | None = Form(default=None),
+    session_id: str | None = Form(default=None),
+    history: str | None = Form(default=None),
+    file: UploadFile | None = File(default=None),
+) -> FinalAnswer:
+    cleaned_query = query.strip()
+    image_bytes: bytes | None = None
+    media_type: str | None = None
+    if file is not None:
+        image_bytes = await file.read()
+        try:
+            media_type = validate_photo(image_bytes)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(exc),
+            ) from exc
+
+    if not cleaned_query and image_bytes is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="질문(query) 또는 이미지 파일(file) 중 하나 이상이 필요합니다.",
+        )
+
+    parsed_history: list[dict[str, Any]] = []
+    chat_turns: list[ChatTurn] = []
+    if history and history.strip():
+        try:
+            raw_history = json.loads(history)
+            if not isinstance(raw_history, list):
+                raise ValueError("history는 JSON 배열이어야 합니다.")
+            for item in raw_history:
+                turn = ChatTurn.model_validate(item)
+                chat_turns.append(turn)
+                parsed_history.append(turn.model_dump())
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="history 형식이 올바르지 않습니다.",
+            ) from exc
+
+    if image_bytes is not None or parsed_history:
+        try:
+            interpreted_q, clarification = await interpret_multimodal_query(
+                cleaned_query,
+                image=image_bytes,
+                media_type=media_type,
+                history=parsed_history,
+            )
+        except Exception as exc:
+            logger.exception("멀티모달 질의 해석 중 예외 발생 | query=%r", cleaned_query)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="이미지·질의 해석 중 내부 오류가 발생했습니다.",
+            ) from exc
+        if clarification:
+            return FinalAnswer(
+                item="이미지·질의 확인",
+                disposal_category="추가 정보 필요",
+                steps=[clarification],
+                warnings=[],
+                citations=[],
+                is_fallback=False,
+            )
+        effective_query = interpreted_q
+    else:
+        effective_query = cleaned_query
+
+    chat_req = ChatRequest(
+        query=effective_query,
+        region=region,
+        facility=facility,
+        session_id=session_id,
+        history=chat_turns,
+    )
+    return await _execute_chat_request(chat_req)
 
 
 @router.post("/chat/stream")
@@ -339,3 +448,69 @@ async def price_filters_endpoint(
 @router.post("/price/lookup", response_model=PriceLookupResponse)
 async def price_lookup_endpoint(request: PriceLookupRequest) -> PriceLookupResponse:
     return execute_structured_price_lookup(request)
+
+
+@router.get("/meta/neighborhoods", response_model=NeighborhoodMetaResponse)
+async def meta_neighborhoods_endpoint(
+    province: str = Query(..., min_length=1),
+    district: str = Query(..., min_length=1),
+) -> NeighborhoodMetaResponse:
+    neighborhoods = list_neighborhoods(province=province, district=district)
+    return NeighborhoodMetaResponse(
+        province=province.strip(),
+        district=district.strip(),
+        total=len(neighborhoods),
+        neighborhoods=neighborhoods,
+    )
+
+
+@router.get("/schedule", response_model=RegionScheduleResponse)
+async def schedule_endpoint(
+    province: str = Query(default=""),
+    district: str = Query(default=""),
+    neighborhood: str = Query(default=""),
+    region: str | None = Query(default=None),
+) -> RegionScheduleResponse:
+    data = get_region_schedule(
+        province=province,
+        district=district,
+        neighborhood=neighborhood,
+        region=region,
+    )
+    if not data["district"]:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="province/district 또는 region(예: '서울특별시 강남구')을 입력해 주세요.",
+        )
+    return RegionScheduleResponse.model_validate(data)
+
+
+@router.get("/catalog/items", response_model=ItemCatalogResponse)
+async def catalog_items_endpoint(
+    category: str | None = Query(default=None),
+    query: str = Query(default=""),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> ItemCatalogResponse:
+    return ItemCatalogResponse.model_validate(
+        search_items(category=category, query=query, limit=limit)
+    )
+
+
+@router.get("/catalog/marks", response_model=RecycleMarksResponse)
+async def catalog_marks_endpoint(
+    group: str | None = Query(default=None),
+) -> RecycleMarksResponse:
+    return RecycleMarksResponse.model_validate(get_recycle_marks(group=group))
+
+
+@router.get("/catalog/faqs", response_model=FaqListResponse)
+async def catalog_faqs_endpoint(
+    query: str = Query(default=""),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> FaqListResponse:
+    return FaqListResponse.model_validate(search_faqs(query=query, limit=limit))
+
+
+@router.get("/catalog/evaluation", response_model=EvaluationSummaryResponse)
+async def catalog_evaluation_endpoint() -> EvaluationSummaryResponse:
+    return EvaluationSummaryResponse.model_validate(get_team_evaluation())
