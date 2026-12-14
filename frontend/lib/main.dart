@@ -143,7 +143,7 @@ class _MainShellPageState extends State<MainShellPage> {
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
+          constraints: const BoxConstraints(maxWidth: 960),
           child: Column(
             children: [
               if (_sirenActive)

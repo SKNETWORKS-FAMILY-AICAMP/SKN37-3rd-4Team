@@ -327,13 +327,33 @@ class _ChatSectionState extends State<ChatSection> {
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                 ),
               ),
+              PopupMenuButton<String>(
+                enabled: !_isSending,
+                initialValue: _selectedLang,
+                onSelected: (val) => setState(() => _selectedLang = val),
+                itemBuilder: (_) => chatLanguageLabels.entries
+                    .map((e) => PopupMenuItem(value: e.key, child: Text(e.value)))
+                    .toList(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.black26),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    chatLanguageLabels[_selectedLang] ?? '🌐 자동',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
               OutlinedButton.icon(
                 onPressed: _isSending ? null : _openHistoryAndRulesSheet,
-                icon: const Icon(Icons.history, size: 16),
-                label: const Text('기록·규칙'),
+                icon: const Icon(Icons.history, size: 15),
+                label: const Text('기록·규칙', style: TextStyle(fontSize: 12)),
                 style: OutlinedButton.styleFrom(
                   visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
               ),
               const SizedBox(width: 6),
@@ -341,9 +361,9 @@ class _ChatSectionState extends State<ChatSection> {
                 onPressed: _isSending ? null : _resetChat,
                 style: OutlinedButton.styleFrom(
                   visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
-                child: const Text('새 대화'),
+                child: const Text('새 대화', style: TextStyle(fontSize: 12)),
               ),
             ],
           ),
@@ -484,50 +504,33 @@ class _ChatSectionState extends State<ChatSection> {
                   ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-                  child: Column(
+                  child: Row(
                     children: [
-                      Row(
-                        children: [
-                          IconButton.outlined(
-                            onPressed: _isSending ? null : _pickPhoto,
-                            icon: const Icon(Icons.add_photo_alternate_outlined),
-                            tooltip: '사진 첨부',
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: TextField(
-                              controller: _queryController,
-                              enabled: !_isSending,
-                              onSubmitted: (_) => _sendQuery(),
-                              decoration: const InputDecoration(
-                                isDense: true,
-                                border: OutlineInputBorder(),
-                                hintText: '분리배출 질문 입력 (다국어 가능)',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          IconButton.filled(
-                            onPressed: _isSending ? null : () => _sendQuery(),
-                            icon: const Icon(Icons.arrow_upward),
-                          ),
-                        ],
+                      IconButton.outlined(
+                        onPressed: _isSending ? null : _pickPhoto,
+                        icon: const Icon(Icons.add_photo_alternate_outlined),
+                        tooltip: '사진 첨부',
                       ),
-                      const SizedBox(height: 6),
-                      DropdownButtonFormField<String>(
-                        initialValue: _selectedLang,
-                        isDense: true,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: _queryController,
+                          enabled: !_isSending,
+                          minLines: 1,
+                          maxLines: 4,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) => _sendQuery(),
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                            hintText: '분리배출 질문 입력 (다국어 가능)',
+                          ),
                         ),
-                        items: chatLanguageLabels.entries
-                            .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
-                            .toList(),
-                        onChanged: _isSending
-                            ? null
-                            : (val) => setState(() => _selectedLang = val ?? 'auto'),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton.filled(
+                        onPressed: _isSending ? null : () => _sendQuery(),
+                        icon: const Icon(Icons.arrow_upward),
                       ),
                     ],
                   ),

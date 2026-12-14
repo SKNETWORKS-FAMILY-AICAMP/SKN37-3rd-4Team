@@ -21,6 +21,7 @@ class HomeScheduleCard extends StatefulWidget {
 class _HomeScheduleCardState extends State<HomeScheduleCard> {
   RegionSchedule? _schedule;
   bool _loading = false;
+  bool _expanded = false;
   String? _error;
 
   @override
@@ -72,20 +73,28 @@ class _HomeScheduleCardState extends State<HomeScheduleCard> {
   Widget build(BuildContext context) {
     if (widget.region.district.isEmpty) {
       return Card(
-        margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        margin: const EdgeInsets.fromLTRB(12, 6, 12, 2),
         color: const Color(0xFF1B4332),
-        child: ListTile(
-          title: const Text(
-            '오늘의 우리 동네 배출 일정',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-          ),
-          subtitle: const Text(
-            '상단 📍에서 시·도 / 시·군·구를 선택하면 오늘 버릴 수 있는 품목을 바로 보여드립니다.',
-            style: TextStyle(color: Colors.white70, fontSize: 12),
-          ),
-          trailing: FilledButton.tonal(
-            onPressed: widget.onTapSetRegion,
-            child: const Text('지역 설정'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '오늘의 우리 동네 배출 일정 · 지역을 선택하면 바로 안내해 드려요',
+                  style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonal(
+                onPressed: widget.onTapSetRegion,
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                child: const Text('지역 설정', style: TextStyle(fontSize: 12)),
+              ),
+            ],
           ),
         ),
       );
@@ -112,30 +121,90 @@ class _HomeScheduleCardState extends State<HomeScheduleCard> {
     if (sched == null) return const SizedBox.shrink();
 
     final todayItems = sched.categories.where((c) => c.today).toList();
+    final compactChips = sched.categories.map((c) {
+      final icon = !c.known
+          ? '❓'
+          : c.today
+              ? '✅'
+              : '⏳';
+      return '${c.label} $icon';
+    }).join(' · ');
+
+    if (!_expanded) {
+      return Card(
+        margin: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+        color: const Color(0xFF143D30),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _expanded = true),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '📅 ${sched.region} · ${sched.dateLabel}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        compactChips,
+                        style: const TextStyle(color: Color(0xFFD1FAE5), fontSize: 11),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                const Text(
+                  '자세히 ▾',
+                  style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Card(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 2),
       color: const Color(0xFF143D30),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '오늘: ${sched.dateLabel}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
+                Expanded(
+                  child: Text(
+                    '오늘: ${sched.dateLabel} · ${sched.region}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
-                Text(
-                  sched.region,
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                InkWell(
+                  onTap: () => setState(() => _expanded = false),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Text(
+                      '접기 ▲',
+                      style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
+                    ),
+                  ),
                 ),
               ],
             ),
