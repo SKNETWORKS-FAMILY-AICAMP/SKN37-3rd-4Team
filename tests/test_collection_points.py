@@ -244,3 +244,58 @@ def test_ui_chatbot_and_nearby_tab(monkeypatch) -> None:
     assert nearby._extract_selected_point({"indices": {"collection_points": [1]}}, entries)["name"] == "B수거함"
     assert nearby._extract_selected_point({"objects": {"collection_points": [{"row_idx": 0}]}}, entries)["name"] == "A수거함"
     assert nearby._extract_selected_point(None, entries) is None
+
+
+def test_reverse_geocode_db_fallback_and_kakao(monkeypatch) -> None:
+    import src.services.collection_point_service as svc
+
+    upsert_collection_point(
+        category="폐건전지",
+        name="석관동주민센터 테스트",
+        address="서울특별시 성북구 석관동 168-31",
+        sido="서울특별시",
+        sigungu="성북구",
+        dong="석관동",
+        lat=37.6137,
+        lng=127.0626,
+        source="test_reverse_geocode",
+    )
+
+    monkeypatch.setattr(settings, "kakao_rest_api_key", "")
+    client = TestClient(app)
+
+    db_resp = client.get(
+        "/api/v1/meta/reverse-geocode",
+        params={"lat": 37.6138, "lng": 127.0627},
+    )
+    assert db_resp.status_code == 200
+    body = db_resp.json()
+    assert body["matched"] is True
+    assert body["source"] == "db_nearest"
+    assert body["province"] == "서울특별시"
+    assert body["district"] == "성북구"
+    assert body["neighborhood"] == "석관동"
+    assert body["distance_m"] is not None and body["distance_m"] < 200
+
+    empty_resp = client.get(
+        "/api/v1/meta/reverse-geocode",
+        params={"lat": 0.0, "lng": 0.0},
+    )
+    assert empty_resp.status_code == 200
+    assert empty_resp.json()["matched"] is False
+    assert empty_resp.json()["source"] == "none"
+
+    async def fake_kakao_reverse(lat: float, lng: float):
+        return ("서울", "강남구", "역삼1동")
+
+    monkeypatch.setattr(svc, "_reverse_geocode_kakao", fake_kakao_reverse)
+    kakao_resp = client.get(
+        "/api/v1/meta/reverse-geocode",
+        params={"lat": 37.4951, "lng": 127.0332},
+    )
+    assert kakao_resp.status_code == 200
+    kbody = kakao_resp.json()
+    assert kbody["matched"] is True
+    assert kbody["source"] == "kakao_local"
+    assert kbody["province"] == "서울특별시"
+    assert kbody["district"] == "강남구"

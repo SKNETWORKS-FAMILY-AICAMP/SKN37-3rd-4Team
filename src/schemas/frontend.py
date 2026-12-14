@@ -395,3 +395,13 @@ class NearbyCollectionPointsResponse(BaseModel):
     sources_used: list[str] = Field(default_factory=list)
     guidance: list[str] = Field(default_factory=list)
     map_search_url: str = ""
+
+
+class ReverseGeocodeResponse(BaseModel):
+    matched: bool = False
+    province: str = ""
+    district: str = ""
+    neighborhood: str = ""
+    source: str = "none"
+    distance_m: int | None = None
+    message: str = ""

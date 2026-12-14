@@ -38,6 +38,7 @@ from src.schemas.frontend import (
     RecycleMarksResponse,
     RegionMetaResponse,
     RegionScheduleResponse,
+    ReverseGeocodeResponse,
     SessionHistoryResponse,
     SessionListResponse,
     SessionUpdateRequest,
@@ -73,6 +74,7 @@ from src.services.i18n_service import (
 from src.services.collection_point_service import (
     delete_collection_point,
     import_collection_points_from_csv,
+    reverse_geocode_coords,
     search_nearby_collection_points,
     upsert_collection_point,
 )
@@ -955,6 +957,15 @@ async def meta_neighborhoods_endpoint(
     )
 
 
+@router.get("/meta/reverse-geocode", response_model=ReverseGeocodeResponse)
+async def reverse_geocode_endpoint(
+    lat: float = Query(..., ge=-90.0, le=90.0),
+    lng: float = Query(..., ge=-180.0, le=180.0),
+) -> ReverseGeocodeResponse:
+    init_db()
+    return ReverseGeocodeResponse.model_validate(await reverse_geocode_coords(lat, lng))
+
+
 @router.get("/schedule", response_model=RegionScheduleResponse)
 async def schedule_endpoint(
     province: str = Query(default=""),
@@ -1044,7 +1055,7 @@ async def nearby_collection_points_endpoint(
     region: str | None = Query(default=None, description="시·도 또는 시·군·구 (예: 서울특별시 강남구)"),
     dong: str | None = Query(default=None, description="읍·면·동 이름 (예: 역삼동)"),
     radius_m: int = Query(default=2000, ge=100, le=20000),
-    limit: int = Query(default=20, ge=1, le=50),
+    limit: int = Query(default=20, ge=1, le=200),
     include_external: bool = Query(default=True),
     lang: str = Query(default="ko", description="안내 문구 언어 (ko, en, zh-CN, zh-TW, vi, th, ja, uz, ru)"),
 ) -> NearbyCollectionPointsResponse:

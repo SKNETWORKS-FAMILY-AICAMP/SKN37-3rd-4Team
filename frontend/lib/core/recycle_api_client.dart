@@ -1,92 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
+import 'models.dart';
 
-class BackendHealth {
-  const BackendHealth({
-    required this.isHealthy,
-    required this.databaseOk,
-    required this.chromaOk,
-    required this.collectionCount,
-    this.errorMessage,
-  });
-
-  final bool isHealthy;
-  final bool databaseOk;
-  final bool chromaOk;
-  final int collectionCount;
-  final String? errorMessage;
-}
-
-class CitationItem {
-  const CitationItem({
-    required this.docId,
-    required this.title,
-    required this.sourceType,
-  });
-
-  factory CitationItem.fromJson(Map<String, dynamic> json) {
-    return CitationItem(
-      docId: (json['doc_id'] ?? '').toString(),
-      title: (json['title'] ?? '').toString(),
-      sourceType: (json['source_type'] ?? '').toString(),
-    );
-  }
-
-  final String docId;
-  final String title;
-  final String sourceType;
-}
-
-class DisposalAnswer {
-  const DisposalAnswer({
-    required this.item,
-    required this.disposalCategory,
-    required this.steps,
-    required this.warnings,
-    required this.citations,
-    required this.isFallback,
-    this.localOrFacilityNote,
-  });
-
-  factory DisposalAnswer.fromJson(Map<String, dynamic> json) {
-    return DisposalAnswer(
-      item: (json['item'] ?? '').toString(),
-      disposalCategory: (json['disposal_category'] ?? '').toString(),
-      steps: ((json['steps'] as List?) ?? const []).map((e) => e.toString()).toList(),
-      warnings: ((json['warnings'] as List?) ?? const []).map((e) => e.toString()).toList(),
-      localOrFacilityNote: json['local_or_facility_note']?.toString(),
-      citations: ((json['citations'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => CitationItem.fromJson(Map<String, dynamic>.from(e)))
-          .toList(),
-      isFallback: json['is_fallback'] == true,
-    );
-  }
-
-  final String item;
-  final String disposalCategory;
-  final List<String> steps;
-  final List<String> warnings;
-  final String? localOrFacilityNote;
-  final List<CitationItem> citations;
-  final bool isFallback;
-}
-
-class SseChatEvent {
-  const SseChatEvent({
-    this.statusLabel,
-    this.answer,
-    this.errorDetail,
-  });
-
-  final String? statusLabel;
-  final DisposalAnswer? answer;
-  final String? errorDetail;
-}
+export 'models.dart';
 
 class RecycleApiClient {
   RecycleApiClient({
@@ -98,10 +19,29 @@ class RecycleApiClient {
   final http.Client _client;
   final String baseUrl;
 
+  Uri _uri(String path, [Map<String, String>? queryParams]) {
+    final raw = Uri.parse('$baseUrl$path');
+    if (queryParams == null || queryParams.isEmpty) return raw;
+    return raw.replace(queryParameters: queryParams);
+  }
+
+  Future<Map<String, dynamic>> _getJson(
+    String path, [
+    Map<String, String>? queryParams,
+  ]) async {
+    final resp = await _client
+        .get(_uri(path, queryParams))
+        .timeout(const Duration(seconds: 15));
+    if (resp.statusCode >= 400) {
+      throw Exception('GET $path 실패 (${resp.statusCode})');
+    }
+    return jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+  }
+
   Future<BackendHealth> checkHealth() async {
     try {
       final healthResp = await _client
-          .get(Uri.parse('$baseUrl/health'))
+          .get(_uri('/health'))
           .timeout(const Duration(seconds: 5));
       if (healthResp.statusCode != 200) {
         return BackendHealth(
@@ -114,7 +54,7 @@ class RecycleApiClient {
       }
 
       final readyResp = await _client
-          .get(Uri.parse('$baseUrl/ready'))
+          .get(_uri('/ready'))
           .timeout(const Duration(seconds: 5));
       if (readyResp.statusCode == 200) {
         final data = jsonDecode(utf8.decode(readyResp.bodyBytes)) as Map<String, dynamic>;
@@ -135,7 +75,6 @@ class RecycleApiClient {
         databaseOk: false,
         chromaOk: false,
         collectionCount: 0,
-        errorMessage: 'Readiness check pending',
       );
     } catch (error) {
       return BackendHealth(
@@ -148,25 +87,39 @@ class RecycleApiClient {
     }
   }
 
-  Stream<SseChatEvent> streamChat({
-    required String query,
-    String? region,
-    String? sessionId,
-    String lang = 'auto',
-    List<Map<String, String>> history = const [],
-  }) async* {
-    final request = http.Request('POST', Uri.parse('$baseUrl/chat/stream'))
-      ..headers['Content-Type'] = 'application/json'
-      ..headers['Accept'] = 'text/event-stream'
-      ..body = jsonEncode({
-        'query': query,
-        if (region != null && region.trim().isNotEmpty) 'region': region.trim(),
-        if (sessionId != null && sessionId.trim().isNotEmpty) 'session_id': sessionId.trim(),
-        'lang': lang,
-        'history': history,
-      });
+  Future<RegionMeta> fetchRegions() async {
+    return RegionMeta.fromJson(await _getJson('/meta/regions'));
+  }
 
-    final streamed = await _client.send(request).timeout(const Duration(seconds: 60));
+  Future<List<String>> fetchNeighborhoods(String province, String district) async {
+    final data = await _getJson('/meta/neighborhoods', {
+      'province': province,
+      'district': district,
+    });
+    return ((data['neighborhoods'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .toList();
+  }
+
+  Future<ReverseGeocodeResult> reverseGeocode(double lat, double lng) async {
+    final data = await _getJson('/meta/reverse-geocode', {
+      'lat': lat.toString(),
+      'lng': lng.toString(),
+    });
+    return ReverseGeocodeResult.fromJson(data);
+  }
+
+  Future<RegionSchedule> fetchSchedule(RegionSelection region) async {
+    final params = <String, String>{};
+    if (region.province.isNotEmpty) params['province'] = region.province;
+    if (region.district.isNotEmpty) params['district'] = region.district;
+    if (region.neighborhood.isNotEmpty && region.neighborhood != '전체') {
+      params['neighborhood'] = region.neighborhood;
+    }
+    return RegionSchedule.fromJson(await _getJson('/schedule', params));
+  }
+
+  Stream<SseChatEvent> _parseSseResponse(http.StreamedResponse streamed) async* {
     if (streamed.statusCode >= 400) {
       final errBody = await streamed.stream.bytesToString();
       throw Exception('API 요청 실패 (${streamed.statusCode}): $errBody');
@@ -206,5 +159,249 @@ class RecycleApiClient {
         }
       }
     }
+  }
+
+  Stream<SseChatEvent> streamChat({
+    required String query,
+    String? region,
+    String? sessionId,
+    String lang = 'auto',
+    List<Map<String, String>> history = const [],
+  }) async* {
+    final request = http.Request('POST', _uri('/chat/stream'))
+      ..headers['Content-Type'] = 'application/json'
+      ..headers['Accept'] = 'text/event-stream'
+      ..body = jsonEncode({
+        'query': query,
+        if (region != null && region.trim().isNotEmpty) 'region': region.trim(),
+        if (sessionId != null && sessionId.trim().isNotEmpty) 'session_id': sessionId.trim(),
+        'lang': lang,
+        'history': history,
+      });
+
+    final streamed = await _client.send(request).timeout(const Duration(seconds: 60));
+    yield* _parseSseResponse(streamed);
+  }
+
+  Stream<SseChatEvent> streamVisionChat({
+    required String query,
+    required Uint8List imageBytes,
+    required String filename,
+    String? region,
+    String? sessionId,
+    String lang = 'auto',
+    List<Map<String, String>> history = const [],
+  }) async* {
+    final req = http.MultipartRequest('POST', _uri('/chat/vision/stream'))
+      ..fields['query'] = query
+      ..fields['lang'] = lang;
+    if (region != null && region.trim().isNotEmpty) {
+      req.fields['region'] = region.trim();
+    }
+    if (sessionId != null && sessionId.trim().isNotEmpty) {
+      req.fields['session_id'] = sessionId.trim();
+    }
+    if (history.isNotEmpty) {
+      req.fields['history'] = jsonEncode(history);
+    }
+    req.files.add(
+      http.MultipartFile.fromBytes('file', imageBytes, filename: filename),
+    );
+    final streamed = await _client.send(req).timeout(const Duration(seconds: 75));
+    yield* _parseSseResponse(streamed);
+  }
+
+  Future<void> submitFeedback({
+    required String query,
+    required String rating,
+    String? sessionId,
+    String answerSummary = '',
+    String? region,
+    bool isFallback = false,
+  }) async {
+    final resp = await _client
+        .post(
+          _uri('/feedback'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'query': query,
+            'rating': rating,
+            'session_id': ?sessionId,
+            'answer_summary': answerSummary,
+            if (region != null && region.isNotEmpty) 'region': region,
+            'is_fallback': isFallback,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (resp.statusCode >= 400) {
+      throw Exception('피드백 저장 실패 (${resp.statusCode})');
+    }
+  }
+
+  Future<List<SessionSummary>> listSessions({String query = ''}) async {
+    final params = <String, String>{'limit': '25'};
+    if (query.trim().isNotEmpty) params['query'] = query.trim();
+    final data = await _getJson('/sessions', params);
+    return ((data['items'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => SessionSummary.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<List<ChatHistoryEntry>> listSessionHistory(String sessionId) async {
+    final data = await _getJson('/history', {
+      'session_id': sessionId,
+      'limit': '100',
+    });
+    final items = ((data['items'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => ChatHistoryEntry.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    return items.reversed.toList();
+  }
+
+  Future<void> renameSession(String sessionId, String title) async {
+    final resp = await _client
+        .patch(
+          _uri('/sessions/$sessionId'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'title': title}),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (resp.statusCode >= 400) {
+      throw Exception('대화 제목 수정 실패 (${resp.statusCode})');
+    }
+  }
+
+  Future<void> deleteSession(String sessionId) async {
+    final resp = await _client
+        .delete(_uri('/sessions/$sessionId'))
+        .timeout(const Duration(seconds: 10));
+    if (resp.statusCode >= 400) {
+      throw Exception('세션 삭제 실패 (${resp.statusCode})');
+    }
+  }
+
+  Future<CustomRulesData> getCustomRules(String sessionId) async {
+    return CustomRulesData.fromJson(await _getJson('/sessions/$sessionId/custom-rules'));
+  }
+
+  Future<CustomRulesData> saveCustomRules({
+    required String sessionId,
+    required String rawText,
+    String? spaceName,
+  }) async {
+    final resp = await _client
+        .post(
+          _uri('/sessions/$sessionId/custom-rules'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            if (spaceName != null && spaceName.trim().isNotEmpty) 'space_name': spaceName.trim(),
+            'raw_text': rawText,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (resp.statusCode >= 400) {
+      throw Exception('커스텀 규칙 저장 실패 (${resp.statusCode})');
+    }
+    return CustomRulesData.fromJson(jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>);
+  }
+
+  Future<void> clearCustomRules(String sessionId) async {
+    await _client.delete(_uri('/sessions/$sessionId/custom-rules')).timeout(const Duration(seconds: 10));
+  }
+
+  Future<NearbyCollectionResult> fetchNearbyCollectionPoints({
+    String? category,
+    double? lat,
+    double? lng,
+    String? region,
+    String? dong,
+    int radiusM = 2000,
+    int limit = 50,
+    String lang = 'ko',
+  }) async {
+    final params = <String, String>{
+      'radius_m': '$radiusM',
+      'limit': '$limit',
+      'lang': lang,
+    };
+    if (category != null && category != '전체' && category.isNotEmpty) {
+      params['category'] = category;
+    }
+    if (lat != null && lng != null) {
+      params['lat'] = '$lat';
+      params['lng'] = '$lng';
+    }
+    if (region != null && region.isNotEmpty) params['region'] = region;
+    if (dong != null && dong.isNotEmpty && dong != '전체') params['dong'] = dong;
+
+    return NearbyCollectionResult.fromJson(await _getJson('/collection-points/nearby', params));
+  }
+
+  Future<int> importCollectionPointsCsv({
+    required Uint8List bytes,
+    required String filename,
+    String? defaultCategory,
+  }) async {
+    final req = http.MultipartRequest('POST', _uri('/collection-points/import'));
+    if (defaultCategory != null && defaultCategory != '전체') {
+      req.fields['default_category'] = defaultCategory;
+    }
+    req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+    final streamed = await _client.send(req).timeout(const Duration(seconds: 30));
+    final body = await streamed.stream.bytesToString();
+    if (streamed.statusCode >= 400) {
+      throw Exception('CSV 임포트 실패 (${streamed.statusCode}): $body');
+    }
+    final data = jsonDecode(body) as Map<String, dynamic>;
+    return (data['imported_count'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<({List<String> categories, List<CatalogItem> items})> fetchCatalogItems({
+    String? category,
+    String query = '',
+    int limit = 250,
+  }) async {
+    final params = <String, String>{'limit': '$limit'};
+    if (category != null && category.isNotEmpty) params['category'] = category;
+    if (query.isNotEmpty) params['query'] = query;
+    final data = await _getJson('/catalog/items', params);
+    return (
+      categories: ((data['categories'] as List?) ?? const []).map((e) => e.toString()).toList(),
+      items: ((data['items'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => CatalogItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
+  }
+
+  Future<({List<String> groups, List<RecycleMark> marks})> fetchRecycleMarks() async {
+    final data = await _getJson('/catalog/marks');
+    return (
+      groups: ((data['groups'] as List?) ?? const []).map((e) => e.toString()).toList(),
+      marks: ((data['marks'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => RecycleMark.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
+  }
+
+  Future<List<FaqItem>> fetchFaqs({String query = ''}) async {
+    final params = <String, String>{'limit': '100'};
+    if (query.trim().isNotEmpty) params['query'] = query.trim();
+    final data = await _getJson('/catalog/faqs', params);
+    return ((data['faqs'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => FaqItem.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<AdminMetrics> fetchAdminMetrics() async {
+    return AdminMetrics.fromJson(await _getJson('/admin/metrics'));
+  }
+
+  Future<EvaluationSummary> fetchEvaluationSummary() async {
+    return EvaluationSummary.fromJson(await _getJson('/catalog/evaluation'));
   }
 }
