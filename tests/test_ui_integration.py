@@ -460,3 +460,89 @@ def test_chat_easter_eggs_siren_comfort_fine_and_credits(ui, monkeypatch):
     assert app.session_state["siren_alert_active"] is True
     app.button(key="siren_clear_btn").click().run()
     assert app.session_state["siren_alert_active"] is False
+
+
+def test_ui_adapter_persists_chat_history_and_feedback(ui):
+    _, adapter = ui
+    from src.services.analytics_service import list_feedback
+
+    sid = "ui-persisted-session"
+    query = "대전 유성구 지족동 배출 요일 알려줘"
+    result = adapter.ask(query, {}, None, [], session_id=sid)
+    assert result["status"] == "answered"
+
+    sessions = adapter.list_ui_sessions(query="지족동")
+    assert any(entry["session_id"] == sid for entry in sessions)
+
+    saved_region, loaded_messages = adapter.load_ui_session_messages(sid)
+    assert saved_region is None
+    assert len(loaded_messages) == 2
+    assert loaded_messages[0]["role"] == "user"
+    assert loaded_messages[0]["content"] == query
+    assert loaded_messages[1]["role"] == "assistant"
+    assert loaded_messages[1]["content"] == result["answer"]
+    assert loaded_messages[1]["content"].startswith("**대전광역시 유성구 지족동 정기 배출 일정**")
+
+    assert adapter.rename_ui_session(sid, "유성구 배출 일정") is True
+    renamed = adapter.list_ui_sessions(query="유성구 배출 일정")
+    assert renamed and renamed[0]["title"] == "유성구 배출 일정"
+
+    assert adapter.save_ui_feedback(
+        session_id=sid,
+        query=query,
+        rating_label="도움 됨",
+        answer_summary=loaded_messages[1]["content"],
+        region={"province": "대전광역시", "district": "유성구"},
+    ) is True
+    feedback_rows = list_feedback(rating="helpful", limit=20)["items"]
+    assert any(row["session_id"] == sid and row["rating"] == "helpful" for row in feedback_rows)
+
+    assert adapter.delete_ui_session(sid) is True
+    assert not any(entry["session_id"] == sid for entry in adapter.list_ui_sessions(query="유성구 배출 일정"))
+
+
+def test_streamlit_history_popover_load_rename_delete_and_feedback(ui):
+    _, adapter = ui
+    from src.services.analytics_service import list_feedback
+
+    app = AppTest.from_file(Path(__file__).resolve().parents[1] / "ui" / "app.py", default_timeout=20).run()
+    query = "대전 유성구 지족동 배출 요일 알려줘"
+    app.chat_input[0].set_value(query).run()
+    if "chat_request" in app.session_state:
+        app.session_state["chat_request"]["future"].result(timeout=10)
+        app.run()
+    assert not app.exception
+    first_sid = app.session_state["chat_session_id"]
+    assert len(app.session_state["messages"]) == 2
+    assert any(entry["session_id"] == first_sid for entry in adapter.list_ui_sessions())
+
+    # 답변 평가 라디오 선택 시 DB에 피드백이 중복 없이 저장되는지 확인
+    app.radio[0].set_value("도움 됨").run()
+    assert app.session_state["feedback_saved_1"] == "도움 됨"
+    assert any(row["session_id"] == first_sid for row in list_feedback(rating="helpful", limit=20)["items"])
+
+    # 기록 팝오버 안에서 대화 제목 변경
+    app.text_input(key="history_rename_input").set_value("지족동 정기일정").run()
+    app.button(key="history_rename_btn").click().run()
+    assert any(
+        entry["session_id"] == first_sid and entry["title"] == "지족동 정기일정"
+        for entry in adapter.list_ui_sessions()
+    )
+
+    # 새 대화로 전환 후 이전 기록 불러오기
+    next(button for button in app.button if button.label == "새 대화").click().run()
+    new_sid = app.session_state["chat_session_id"]
+    assert new_sid != first_sid
+    assert app.session_state["messages"] == []
+
+    app.button(key=f"hist_load_{first_sid}").click().run()
+    assert not app.exception
+    assert app.session_state["chat_session_id"] == first_sid
+    assert [m["content"] for m in app.session_state["messages"]][0] == query
+
+    # 현재 세션 삭제 시 초기화 및 DB 제거 확인
+    app.button(key=f"hist_del_{first_sid}").click().run()
+    assert not app.exception
+    assert app.session_state["chat_session_id"] != first_sid
+    assert app.session_state["messages"] == []
+    assert not any(entry["session_id"] == first_sid for entry in adapter.list_ui_sessions())

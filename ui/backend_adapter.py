@@ -71,11 +71,19 @@ def _structured_price_response(question: str, region: dict) -> dict | None:
 
     citations = [citation.model_dump() for citation in ans.citations]
     if price_res.status == "needs_clarification":
-        return _clarify("\n\n".join(parts)) if citations == [] else _response(
-            "\n\n".join(parts), citations=citations, clarification=price_res.message, status="clarify"
+        return (
+            _clarify("\n\n".join(parts))
+            if citations == []
+            else _response(
+                "\n\n".join(parts),
+                citations=citations,
+                clarification=price_res.message,
+                status="clarify",
+                _final_answer=ans,
+            )
         )
     status = "answered" if price_res.status == "found" else "unavailable"
-    return _response("\n\n".join(parts), citations=citations, status=status)
+    return _response("\n\n".join(parts), citations=citations, status=status, _final_answer=ans)
 
 
 def _local_response(question: str, selected: dict) -> dict | None:
@@ -189,6 +197,7 @@ def _format_final_answer(answer: Any, region_text: str, retrieved_chunks: list[A
             for chunk in retrieved_chunks
         ],
         status="unavailable" if answer.is_fallback else "answered",
+        _final_answer=answer,
     )
 
 
@@ -198,6 +207,7 @@ async def _stream_via_sse(
     region_text: str,
     history: list,
     on_status=None,
+    session_id: str | None = None,
 ) -> dict:
     """FastAPI /api/v1/chat/stream SSE 엔드포인트에서 진행 상태와 최종 답변을 수신합니다."""
     import json
@@ -207,7 +217,7 @@ async def _stream_via_sse(
     from src.schemas.response import FinalAnswer
 
     url = f"{base_url.rstrip('/')}/api/v1/chat/stream"
-    payload = {
+    payload: dict[str, Any] = {
         "query": question,
         "region": region_text or None,
         "history": [
@@ -216,6 +226,8 @@ async def _stream_via_sse(
             if m.get("role") in {"user", "assistant"} and m.get("content")
         ],
     }
+    if session_id:
+        payload["session_id"] = session_id
 
     final_answer: FinalAnswer | None = None
     event_name = ""
@@ -240,7 +252,10 @@ async def _stream_via_sse(
 
     if final_answer is None:
         raise RuntimeError("SSE 응답에서 최종 답변을 수신하지 못했습니다.")
-    return _format_final_answer(final_answer, region_text, [])
+    formatted = _format_final_answer(final_answer, region_text, [])
+    if session_id:
+        formatted["_remote_persisted"] = True
+    return formatted
 
 
 async def _request(
@@ -250,6 +265,7 @@ async def _request(
     media_type: str | None,
     history: list,
     on_status=None,
+    session_id: str | None = None,
 ) -> dict:
     from configs.settings import settings
     from src.api.routes import build_stream_status_payload
@@ -266,7 +282,14 @@ async def _request(
         except (OSError, ValueError, KeyError):
             pass
         region_text = " ".join(resolved.get(key, "") for key in ("province", "district")).strip() if resolved.get("district") else ""
-        return await _stream_via_sse(api_base_url, question, region_text, history, on_status=on_status)
+        return await _stream_via_sse(
+            api_base_url,
+            question,
+            region_text,
+            history,
+            on_status=on_status,
+            session_id=session_id,
+        )
 
     if not settings.openai_api_key.strip() or settings.openai_api_key.startswith("sk-your"):
         raise ConfigurationError("AI 상담을 시작하려면 OpenAI API 키를 설정해 주세요.")
@@ -364,7 +387,260 @@ async def _request(
     )
 
 
-def ask(question: str, region: dict, image: bytes | None, history: list, on_status=None) -> dict:
+def _region_text_from_dict(region: dict | None) -> str:
+    if not region:
+        return ""
+    return " ".join(
+        str(region.get(key) or "").strip() for key in ("province", "district") if region.get(key)
+    ).strip()
+
+
+def _build_final_answer_for_log(question: str, result: dict, final_answer: Any = None):
+    from src.schemas.response import Citation, FinalAnswer
+
+    if isinstance(final_answer, FinalAnswer):
+        return final_answer
+
+    citations = []
+    for raw_c in result.get("citations") or []:
+        if isinstance(raw_c, Citation):
+            citations.append(raw_c)
+        elif isinstance(raw_c, dict):
+            citations.append(
+                Citation(
+                    doc_id=str(raw_c.get("doc_id") or ""),
+                    title=str(raw_c.get("title") or ""),
+                    source_type=str(raw_c.get("source_type") or "ui"),
+                )
+            )
+
+    status = str(result.get("status") or "answered")
+    category = (
+        "추가 확인 필요"
+        if status == "clarify"
+        else ("안내 불가" if status == "unavailable" else "지역/요금 안내")
+    )
+    clean_q = (question or "").strip() or "사진 문의"
+    answer_text = str(result.get("answer") or "").strip()
+    return FinalAnswer(
+        item=clean_q[:40],
+        disposal_category=category,
+        steps=[answer_text] if answer_text else [],
+        warnings=[],
+        local_or_facility_note=None,
+        citations=citations,
+        is_fallback=(status == "unavailable"),
+    )
+
+
+def _persist_ui_turn(
+    session_id: str,
+    question: str,
+    region: dict | None,
+    result: dict,
+    final_answer: Any,
+    elapsed_ms: float,
+    channel: str,
+) -> None:
+    """Streamlit 채팅 턴과 로그를 SQLite 세션/이력 DB에 저장합니다."""
+    from src.services.analytics_service import record_chat_log
+    from src.services.database import init_db
+    from src.services.session_store import record_session_turn
+
+    init_db()
+    region_text = _region_text_from_dict(region) or None
+    ans = _build_final_answer_for_log(question, result, final_answer)
+    raw_query = (question or "").strip() or "(사진 첨부)"
+    record_session_turn(session_id, raw_query, region_text, None, ans)
+    record_chat_log(
+        session_id=session_id,
+        query=raw_query,
+        region=region_text,
+        facility=None,
+        answer=ans,
+        elapsed_ms=elapsed_ms,
+        channel="vision" if channel == "vision" else "chat",
+    )
+
+
+def _format_saved_answer_markdown(answer_data: dict | None, region_text: str, fallback_text: str = "") -> str:
+    if not isinstance(answer_data, dict):
+        return fallback_text
+    steps = [str(s) for s in (answer_data.get("steps") or []) if str(s).strip()]
+    warnings = [str(w) for w in (answer_data.get("warnings") or []) if str(w).strip()]
+    note = str(answer_data.get("local_or_facility_note") or "").strip()
+    category = str(answer_data.get("disposal_category") or "").strip()
+    if (
+        len(steps) == 1
+        and not warnings
+        and not note
+        and (steps[0].startswith("**") or category in {"추가 확인 필요", "안내 불가", "지역/요금 안내"})
+    ):
+        return steps[0]
+
+    item = str(answer_data.get("item") or "").strip()
+    header = f"**{item} · {category}**" if (item or category) else ""
+    parts = [header] if header else []
+    if steps:
+        parts.append("\n".join(f"{i}. {step}" for i, step in enumerate(steps, start=1)))
+    if warnings:
+        parts.append("\n".join(f"- {warning}" for warning in warnings))
+    if note and (region_text or "수거함" in note):
+        parts.append(note)
+    return "\n\n".join(parts) or fallback_text
+
+
+def list_ui_sessions(query: str = "", limit: int = 20) -> list[dict]:
+    """Streamlit 채팅 기록 팝오버에 표시할 저장된 세션 목록을 반환합니다."""
+    try:
+        from src.services.database import init_db
+        from src.services.session_store import list_sessions
+
+        init_db()
+        res = list_sessions(query=query, limit=limit)
+        return list(res.get("items") or [])
+    except Exception:
+        LOGGER.exception("저장된 세션 목록 조회 실패")
+        return []
+
+
+def load_ui_session_messages(session_id: str) -> tuple[str | None, list[dict]]:
+    """저장된 세션의 대화 내역을 Streamlit 메시지 포맷 목록으로 복원합니다."""
+    sid = (session_id or "").strip()
+    if not sid:
+        return None, []
+    try:
+        from src.services.analytics_service import list_chat_history
+        from src.services.database import init_db
+        from src.services.session_store import get_session_record
+
+        init_db()
+        record = get_session_record(sid)
+        if record is None:
+            return None, []
+
+        history_res = list_chat_history(session_id=sid, limit=100)
+        history_items = list(reversed(history_res.get("items") or []))
+        if history_items:
+            messages: list[dict] = []
+            for entry in history_items:
+                messages.append({"role": "user", "content": entry["query"], "image": None})
+                ans_data = entry.get("answer")
+                region_str = entry.get("region") or record.region or ""
+                content = _format_saved_answer_markdown(
+                    ans_data,
+                    region_str,
+                    fallback_text=entry.get("disposal_category") or "",
+                )
+                citations = (
+                    list(ans_data.get("citations") or [])
+                    if isinstance(ans_data, dict)
+                    else []
+                )
+                category = ans_data.get("disposal_category") if isinstance(ans_data, dict) else ""
+                status = (
+                    "unavailable"
+                    if entry.get("is_fallback")
+                    else ("clarify" if category == "추가 확인 필요" else "answered")
+                )
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": content,
+                        "image": None,
+                        "citations": citations,
+                        "evidence": [],
+                        "status": status,
+                    }
+                )
+            return record.region, messages
+
+        fallback_messages: list[dict] = []
+        for turn in record.turns:
+            fallback_messages.append(
+                {
+                    "role": turn.role,
+                    "content": turn.content,
+                    "image": None,
+                    **({"citations": [], "evidence": [], "status": "answered"} if turn.role == "assistant" else {}),
+                }
+            )
+        return record.region, fallback_messages
+    except Exception:
+        LOGGER.exception("세션 대화 복원 실패: %s", sid)
+        return None, []
+
+
+def rename_ui_session(session_id: str, title: str) -> bool:
+    sid = (session_id or "").strip()
+    clean_title = (title or "").strip()
+    if not sid or not clean_title:
+        return False
+    try:
+        from src.services.database import init_db
+        from src.services.session_store import update_session_title
+
+        init_db()
+        return update_session_title(sid, clean_title) is not None
+    except Exception:
+        LOGGER.exception("세션 제목 수정 실패: %s", sid)
+        return False
+
+
+def delete_ui_session(session_id: str) -> bool:
+    sid = (session_id or "").strip()
+    if not sid:
+        return False
+    try:
+        from src.services.database import init_db
+        from src.services.session_store import delete_session_record
+
+        init_db()
+        return delete_session_record(sid)
+    except Exception:
+        LOGGER.exception("세션 삭제 실패: %s", sid)
+        return False
+
+
+def save_ui_feedback(
+    *,
+    session_id: str | None,
+    query: str,
+    rating_label: str,
+    answer_summary: str,
+    region: dict | None,
+    is_fallback: bool = False,
+) -> bool:
+    rating = {"도움 됨": "helpful", "도움 안 됨": "unhelpful"}.get(rating_label)
+    if rating is None:
+        return False
+    try:
+        from src.services.analytics_service import submit_feedback
+        from src.services.database import init_db
+
+        init_db()
+        submit_feedback(
+            query=(query or "").strip() or "(질문)",
+            rating=rating,
+            session_id=session_id,
+            answer_summary=answer_summary,
+            region=_region_text_from_dict(region) or None,
+            is_fallback=is_fallback,
+        )
+        return True
+    except Exception:
+        LOGGER.exception("답변 피드백 저장 실패")
+        return False
+
+
+def ask(
+    question: str,
+    region: dict,
+    image: bytes | None,
+    history: list,
+    on_status=None,
+    session_id: str | None = None,
+) -> dict:
     from openai import APIConnectionError, AuthenticationError, RateLimitError
     from src.rag.vector_store import VectorStoreUnavailable
     from src.utils.usage import capture_usage
@@ -375,6 +651,7 @@ def ask(question: str, region: dict, image: bytes | None, history: list, on_stat
     except ValueError as error:
         return _response(str(error), status="error", elapsed_seconds=perf_counter() - started)
 
+    egg_result = None
     with capture_usage() as calls:
         try:
             question = question.strip()
@@ -404,7 +681,17 @@ def ask(question: str, region: dict, image: bytes | None, history: list, on_stat
                         _emit_status(on_status, "정제 데이터 조회 완료")
                         result["context_question"] = local_question
                     else:
-                        result = asyncio.run(_request(question, region, image, media_type, history, on_status=on_status))
+                        result = asyncio.run(
+                            _request(
+                                question,
+                                region,
+                                image,
+                                media_type,
+                                history,
+                                on_status=on_status,
+                                session_id=session_id,
+                            )
+                        )
         except (ConfigurationError, VectorStoreUnavailable) as error:
             result = _response(str(error), status="error")
         except AuthenticationError:
@@ -416,4 +703,29 @@ def ask(question: str, region: dict, image: bytes | None, history: list, on_stat
         except Exception:
             LOGGER.exception("AI 요청 처리 실패")
             result = _response("답변을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.", status="error")
-    return {**result, "elapsed_seconds": perf_counter() - started, "tokens": sum(calls) if calls else None}
+
+    final_answer = result.pop("_final_answer", None)
+    remote_persisted = bool(result.pop("_remote_persisted", False))
+    elapsed = perf_counter() - started
+    clean_sid = (session_id or "").strip() or None
+    if (
+        clean_sid
+        and not remote_persisted
+        and egg_result is None
+        and result.get("status") != "error"
+        and (question or image is not None)
+    ):
+        try:
+            _persist_ui_turn(
+                clean_sid,
+                question,
+                region,
+                result,
+                final_answer,
+                elapsed_ms=elapsed * 1000,
+                channel="vision" if image is not None else "chat",
+            )
+        except Exception:
+            LOGGER.exception("UI 채팅 턴 DB 저장 실패")
+
+    return {**result, "elapsed_seconds": elapsed, "tokens": sum(calls) if calls else None}

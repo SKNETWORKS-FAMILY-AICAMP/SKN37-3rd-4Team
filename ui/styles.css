@@ -375,7 +375,11 @@ html {
 }
 
 .st-key-chat_header [data-testid="stHorizontalBlock"] {
-    grid-template-columns: minmax(0, 1fr) minmax(5.2rem, auto);
+    grid-template-columns: minmax(0, 1fr) minmax(3.6rem, auto) minmax(4.6rem, auto);
+}
+
+.st-key-chat_header [data-testid="stPopover"] {
+    width: 100%;
 }
 
 .st-key-chat_composer [data-testid="stHorizontalBlock"] {
