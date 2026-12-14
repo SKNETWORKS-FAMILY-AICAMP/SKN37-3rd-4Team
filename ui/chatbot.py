@@ -16,6 +16,19 @@ from backend_adapter import (
     rename_ui_session,
     save_ui_feedback,
 )
+
+_CHAT_LANG_LABELS = {
+    "auto": "🌐 언어: 자동 감지 (Auto)",
+    "ko": "🇰🇷 한국어 (Korean)",
+    "en": "🇺🇸 English",
+    "zh-CN": "🇨🇳 中文(简体)",
+    "zh-TW": "🇹🇼 中文(繁體)",
+    "vi": "🇻🇳 Tiếng Việt",
+    "th": "🇹🇭 ภาษาไทย",
+    "ja": "🇯🇵 日本語",
+    "uz": "🇺🇿 Oʻzbekcha",
+    "ru": "🇷🇺 Русский",
+}
 from easter_egg_game import render_chat_easter_egg
 from photo import clear_attachment, render_attachment
 
@@ -233,6 +246,8 @@ def render(region):
             ask_kwargs["on_status"] = _on_status
         if "session_id" in ask_params:
             ask_kwargs["session_id"] = session_id
+        if "lang" in ask_params:
+            ask_kwargs["lang"] = request.get("lang") or st.session_state.get("chat_lang_code", "auto")
         request["future"] = pool.submit(
             ask,
             message["content"],
@@ -305,6 +320,14 @@ def render(region):
                 photo_only = st.button("사진만 보내기", key="send_photo_only")
         if queue:
             st.caption(f"대기 중인 질문 {len(queue)}개")
+        selected_lang = st.selectbox(
+            "응답 언어",
+            list(_CHAT_LANG_LABELS),
+            index=0,
+            format_func=lambda code: _CHAT_LANG_LABELS[code],
+            key="chat_lang_code",
+            label_visibility="collapsed",
+        )
 
     pending = st.session_state.pop("pending", None)
     if pending or text or photo_only:
@@ -313,6 +336,7 @@ def render(region):
         queue.append({
             "message": {"role": "user", "content": question, "image": attachment},
             "region": dict(region),
+            "lang": selected_lang,
         })
         if attachment:
             clear_attachment()

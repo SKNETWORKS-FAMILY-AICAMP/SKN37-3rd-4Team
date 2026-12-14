@@ -273,6 +273,7 @@ async def _stream_via_sse(
     history: list,
     on_status=None,
     session_id: str | None = None,
+    lang: str = "auto",
 ) -> dict:
     """FastAPI /api/v1/chat/stream SSE 엔드포인트에서 진행 상태와 최종 답변을 수신합니다."""
     import json
@@ -285,6 +286,7 @@ async def _stream_via_sse(
     payload: dict[str, Any] = {
         "query": question,
         "region": region_text or None,
+        "lang": lang or "auto",
         "history": [
             {"role": m["role"], "content": m["content"]}
             for m in history[-6:]
@@ -331,6 +333,7 @@ async def _request(
     history: list,
     on_status=None,
     session_id: str | None = None,
+    lang: str = "auto",
 ) -> dict:
     from configs.settings import settings
     from src.api.routes import build_stream_status_payload
@@ -354,6 +357,7 @@ async def _request(
             history,
             on_status=on_status,
             session_id=session_id,
+            lang=lang,
         )
 
     if not settings.openai_api_key.strip() or settings.openai_api_key.startswith("sk-your"):
@@ -766,9 +770,18 @@ def ask(
     history: list,
     on_status=None,
     session_id: str | None = None,
+    lang: str = "auto",
 ) -> dict:
     from openai import APIConnectionError, AuthenticationError, RateLimitError
+    from configs.settings import settings
     from src.rag.vector_store import VectorStoreUnavailable
+    from src.services.i18n_service import (
+        detect_language,
+        prepare_korean_query,
+        resolve_target_language,
+        translate_final_answer,
+        translate_markdown_text,
+    )
     from src.utils.usage import capture_usage
 
     started = perf_counter()
@@ -778,9 +791,12 @@ def ask(
         return _response(str(error), status="error", elapsed_seconds=perf_counter() - started)
 
     egg_result = None
+    question = question.strip()
+    target_lang = resolve_target_language(lang, question)
+    use_remote_sse = bool((getattr(settings, "api_base_url", None) or "").strip()) and image is None
+
     with capture_usage() as calls:
         try:
-            question = question.strip()
             if not question and image is None:
                 result = _clarify("분리배출할 품목을 입력하거나 사진을 첨부해 주세요.")
             else:
@@ -794,28 +810,34 @@ def ask(
                     _emit_status(on_status, "히든 이벤트 발동!")
                     result = _response(**egg_result)
                 else:
-                    local_question = question
+                    routing_question = question
+                    if not use_remote_sse and detect_language(question) != "ko":
+                        _emit_status(on_status, "질의를 한국어 검색용으로 변환하고 있습니다...")
+                        routing_question = asyncio.run(prepare_korean_query(question))
+
+                    local_question = routing_question
                     previous = history[-1].get("context_question") if history else None
                     if (
                         image is None and previous and history[-1].get("status") == "clarify"
-                        and not (FEE_QUERY.search(question) or SCHEDULE_QUERY.search(question))
-                        and re.search(r"\d+\s*(?:인용|인승|cm|l|ℓ|리터)|[가-힣]+[시군구읍면동](?:입니다|이에요|이요|에서|요|[.?\s]|$)", question, re.IGNORECASE)
+                        and not (FEE_QUERY.search(routing_question) or SCHEDULE_QUERY.search(routing_question))
+                        and re.search(r"\d+\s*(?:인용|인승|cm|l|ℓ|리터)|[가-힣]+[시군구읍면동](?:입니다|이에요|이요|에서|요|[.?\s]|$)", routing_question, re.IGNORECASE)
                     ):
-                        local_question = f"{previous} {question}"
-                    result = _local_response(local_question, region) if image is None else None
+                        local_question = f"{previous} {routing_question}"
+                    result = _local_response(local_question, region) if (image is None and not use_remote_sse) else None
                     if result is not None:
                         _emit_status(on_status, "정제 데이터 조회 완료")
                         result["context_question"] = local_question
                     else:
                         result = asyncio.run(
                             _request(
-                                question,
+                                question if use_remote_sse else routing_question,
                                 region,
                                 image,
                                 media_type,
                                 history,
                                 on_status=on_status,
                                 session_id=session_id,
+                                lang=target_lang,
                             )
                         )
         except (ConfigurationError, VectorStoreUnavailable) as error:
@@ -832,6 +854,29 @@ def ask(
 
     final_answer = result.pop("_final_answer", None)
     remote_persisted = bool(result.pop("_remote_persisted", False))
+    if (
+        not use_remote_sse
+        and not remote_persisted
+        and target_lang not in {"ko", "auto"}
+        and egg_result is None
+        and result.get("status") != "error"
+    ):
+        try:
+            _emit_status(on_status, "선택된 언어로 답변을 번역하고 있습니다...")
+            if final_answer is not None:
+                final_answer = asyncio.run(translate_final_answer(final_answer, target_lang))
+                translated_fmt = _format_final_answer(
+                    final_answer,
+                    _region_text_from_dict(region),
+                    [],
+                )
+                result["answer"] = translated_fmt["answer"]
+            elif result.get("answer"):
+                result["answer"] = asyncio.run(translate_markdown_text(result["answer"], target_lang))
+            if result.get("clarification"):
+                result["clarification"] = result["answer"]
+        except Exception:
+            LOGGER.exception("UI 응답 다국어 번역 실패 (한국어 원문 유지)")
     elapsed = perf_counter() - started
     clean_sid = (session_id or "").strip() or None
     if (
