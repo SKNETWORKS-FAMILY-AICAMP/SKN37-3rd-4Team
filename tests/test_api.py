@@ -167,3 +167,26 @@ def test_chat_missing_final_answer_returns_500(monkeypatch):
         json={"query": "페트병 어떻게 버려?"},
     )
     assert resp.status_code == 500
+
+
+def test_readiness_check_ready_and_unavailable(monkeypatch):
+    resp = client.get("/api/v1/ready")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ready"
+    assert body["checks"]["workflow"]["ok"] is True
+    assert body["checks"]["chroma"]["doc_count"] > 0
+    assert body["checks"]["price_csv"]["ok"] is True
+    assert body["checks"]["schedule_csv"]["ok"] is True
+
+    monkeypatch.setattr(
+        routes_module,
+        "get_chroma_collection",
+        lambda: (_ for _ in ()).throw(RuntimeError("chroma down")),
+    )
+    fail_resp = client.get("/api/v1/ready")
+    assert fail_resp.status_code == 503
+    fail_body = fail_resp.json()
+    assert fail_body["status"] == "not_ready"
+    assert fail_body["checks"]["chroma"]["ok"] is False
+    assert fail_body["checks"]["chroma"]["detail"] == "RuntimeError"

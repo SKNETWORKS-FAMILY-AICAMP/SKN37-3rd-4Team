@@ -3,6 +3,7 @@ from __future__ import annotations
 import inspect
 
 from configs.settings import settings
+from src.graph.nodes.guard_node import looks_obviously_ood
 from src.graph.state import AgentState
 from src.rag.retriever import _matches_region_text, retrieve_guidelines
 from src.rag.vector_store import aembed_query_texts
@@ -75,10 +76,13 @@ def _filter_by_region(chunks: list[RetrievedChunk], region: str) -> list[Retriev
 
 
 async def retrieve_docs_node(state: AgentState) -> dict:
+    raw_query = (state.get("user_query") or "").strip()
+    if looks_obviously_ood(raw_query):
+        return {"retrieved_chunks": []}
+
     parsed = state.get("parsed_query")
     region = getattr(parsed, "region", "전국") if parsed else "전국"
     facility = getattr(parsed, "facility", "공통") if parsed else "공통"
-    raw_query = (state.get("user_query") or "").strip()
     search_query = (state.get("search_query") or raw_query).strip()
     is_retry = state.get("retry_count", 0) > 0
     top_k = int(getattr(settings, "top_k_docs", 5))

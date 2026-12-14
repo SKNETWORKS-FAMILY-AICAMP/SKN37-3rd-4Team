@@ -224,3 +224,8 @@ class EvaluationSummaryResponse(BaseModel):
     total: int = 0
     sample_seconds: float = 0.0
     cases: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ReadinessResponse(BaseModel):
+    status: Literal["ready", "not_ready"]
+    checks: dict[str, dict[str, Any]] = Field(default_factory=dict)

@@ -23,12 +23,86 @@ OUT_OF_DOMAIN_TOKENS = (
     "에러",
     "버그",
     "git",
+    "자바스크립트",
+    "javascript",
+    "리액트",
+    "쿠버네티스",
+    "sql쿼리",
+    "프로그래밍",
+)
+
+DAILY_OOD_TOKENS = (
+    "맛집",
+    "레스토랑",
+    "카페추천",
+    "메뉴추천",
+    "점심추천",
+    "저녁추천",
+    "야식추천",
+    "여행지",
+    "여행코스",
+    "숙소추천",
+    "호텔예약",
+    "날씨",
+    "일기예보",
+    "주식",
+    "주가",
+    "비트코인",
+    "코인시세",
+    "환율",
+    "로또",
+    "운세",
+    "사주",
+    "영화추천",
+    "드라마추천",
+    "유튜브추천",
+    "게임추천",
+    "영어번역",
+    "번역해",
+    "자기소개서",
+    "자소서",
+    "이력서",
+    "연애상담",
+    "다이어트식단",
+    "운동루틴",
+    "노래추천",
+    "웹툰추천",
+)
+
+_DISPOSAL_INTENT_CUES = (
+    "버려",
+    "버리",
+    "배출",
+    "분리",
+    "재활용",
+    "종량제",
+    "음식물",
+    "쓰레기",
+    "폐기물",
+    "수거",
+    "수수료",
+    "스티커",
+    "마대",
+    "마크",
+    "플라스틱",
+    "비닐",
+    "페트",
+    "유리",
+    "캔",
+    "종이",
 )
 
 
-def _looks_obviously_ood(query: str) -> bool:
-    normalized = re.sub(r"\s+", "", query).lower()
-    return any(tok.lower() in normalized for tok in OUT_OF_DOMAIN_TOKENS)
+def looks_obviously_ood(query: str) -> bool:
+    normalized = re.sub(r"\s+", "", query or "").lower()
+    if any(tok.lower() in normalized for tok in OUT_OF_DOMAIN_TOKENS):
+        return True
+    if any(tok.lower() in normalized for tok in DAILY_OOD_TOKENS):
+        return not any(cue in normalized for cue in _DISPOSAL_INTENT_CUES)
+    return False
+
+
+_looks_obviously_ood = looks_obviously_ood
 
 
 async def evidence_guard_node(state: AgentState) -> dict:

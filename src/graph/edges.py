@@ -42,8 +42,13 @@ def route_after_guard(state: AgentState) -> str:
         return "generate"
 
     # 명백한 OOD 질의는 재검색 없이 즉시 fallback으로 보냄
-    if check and "OOD" in (check.reason or ""):
-        return "fallback"
+    if check:
+        reason = check.reason or ""
+        if "OOD" in reason or (
+            any(tok in reason for tok in ("범위 밖", "무관", "관련 없는"))
+            and not check.refined_query
+        ):
+            return "fallback"
 
     if state.get("retry_count", 0) <= MAX_RETRIES:
         return "retry_retrieve"
