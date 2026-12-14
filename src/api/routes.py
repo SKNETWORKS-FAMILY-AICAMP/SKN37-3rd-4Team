@@ -14,6 +14,8 @@ from src.graph.workflow import build_workflow
 from src.rag.vector_store import get_chroma_collection
 from src.schemas.frontend import (
     AdminMetricsResponse,
+    ChatHistoryItemResponse,
+    ChatHistoryListResponse,
     CustomRulesRequest,
     CustomRulesResponse,
     EvaluationSummaryResponse,
@@ -33,11 +35,21 @@ from src.schemas.frontend import (
     RegionMetaResponse,
     RegionScheduleResponse,
     SessionHistoryResponse,
+    SessionListResponse,
+    SessionUpdateRequest,
     VisionAnalyzeResponse,
 )
 from src.schemas.query import ChatRequest, ChatTurn, ParsedQuery
 from src.schemas.response import FinalAnswer
-from src.services.analytics_service import get_admin_metrics, list_feedback, record_chat_log, submit_feedback
+from src.services.analytics_service import (
+    delete_chat_history_item,
+    get_admin_metrics,
+    get_chat_history_item,
+    list_chat_history,
+    list_feedback,
+    record_chat_log,
+    submit_feedback,
+)
 from src.services.catalog_service import (
     faq_entries,
     get_recycle_marks,
@@ -65,9 +77,11 @@ from src.services.session_store import (
     clear_session_custom_rules,
     delete_session_record,
     get_session_record,
+    list_sessions,
     record_session_turn,
     resolve_turn_context,
     set_session_custom_rules,
+    update_session_title,
 )
 from src.services.ui_metadata import (
     execute_structured_price_lookup,
@@ -719,6 +733,18 @@ async def chat_vision_stream_endpoint(
     )
 
 
+@router.get("/sessions", response_model=SessionListResponse)
+async def list_sessions_endpoint(
+    q: str = Query(default=""),
+    region: str | None = Query(default=None),
+    limit: int = Query(default=30, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> SessionListResponse:
+    return SessionListResponse.model_validate(
+        list_sessions(query=q, region=region, limit=limit, offset=offset)
+    )
+
+
 @router.get("/sessions/{session_id}", response_model=SessionHistoryResponse)
 async def get_session_endpoint(session_id: str) -> SessionHistoryResponse:
     record = get_session_record(session_id.strip())
@@ -726,17 +752,72 @@ async def get_session_endpoint(session_id: str) -> SessionHistoryResponse:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="세션을 찾을 수 없습니다.")
     return SessionHistoryResponse(
         session_id=record.session_id,
+        title=record.title,
         region=record.region,
         facility=record.facility,
         custom_space_name=record.custom_space_name,
         custom_rules=record.custom_rules,
         turns=record.turns,
+        updated_at=record.updated_at,
+    )
+
+
+@router.patch("/sessions/{session_id}", response_model=SessionHistoryResponse)
+async def update_session_endpoint(
+    session_id: str, request: SessionUpdateRequest
+) -> SessionHistoryResponse:
+    record = update_session_title(session_id.strip(), request.title)
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="세션을 찾을 수 없습니다.")
+    return SessionHistoryResponse(
+        session_id=record.session_id,
+        title=record.title,
+        region=record.region,
+        facility=record.facility,
+        custom_space_name=record.custom_space_name,
+        custom_rules=record.custom_rules,
+        turns=record.turns,
+        updated_at=record.updated_at,
     )
 
 
 @router.delete("/sessions/{session_id}")
 async def delete_session_endpoint(session_id: str) -> dict[str, bool]:
     return {"deleted": delete_session_record(session_id.strip())}
+
+
+@router.get("/history", response_model=ChatHistoryListResponse)
+async def list_chat_history_endpoint(
+    session_id: str | None = Query(default=None),
+    q: str = Query(default=""),
+    region: str | None = Query(default=None),
+    channel: Literal["chat", "stream", "vision"] | None = Query(default=None),
+    limit: int = Query(default=30, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> ChatHistoryListResponse:
+    return ChatHistoryListResponse.model_validate(
+        list_chat_history(
+            session_id=session_id,
+            query=q,
+            region=region,
+            channel=channel,
+            limit=limit,
+            offset=offset,
+        )
+    )
+
+
+@router.get("/history/{log_id}", response_model=ChatHistoryItemResponse)
+async def get_chat_history_item_endpoint(log_id: int) -> ChatHistoryItemResponse:
+    item = get_chat_history_item(log_id)
+    if item is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="상담 기록을 찾을 수 없습니다.")
+    return ChatHistoryItemResponse.model_validate(item)
+
+
+@router.delete("/history/{log_id}")
+async def delete_chat_history_item_endpoint(log_id: int) -> dict[str, bool]:
+    return {"deleted": delete_chat_history_item(log_id)}
 
 
 @router.post("/sessions/{session_id}/custom-rules", response_model=CustomRulesResponse)

@@ -859,3 +859,98 @@ async def test_build_parsed_query_from_vision_skips_parse_node_llm(monkeypatch: 
     assert res["parsed_query"].item == "음료 페트병"
     assert "음료 페트병" in res["search_query"]
     assert "PET" in res["search_query"]
+
+
+def test_session_listing_rename_and_chat_history_endpoints(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from sqlalchemy import create_engine, inspect, text
+
+    from src.services.database import _ensure_missing_columns, chat_logs_table, get_engine
+
+    clear_all_sessions()
+    with get_engine().begin() as conn:
+        conn.execute(chat_logs_table.delete())
+
+    # 1) 구 스키마 SQLite 마이그레이션 호환 검증
+    legacy_db = tmp_path / "legacy.db"
+    legacy_engine = create_engine(f"sqlite:///{legacy_db.as_posix()}")
+    with legacy_engine.begin() as conn:
+        conn.execute(text("CREATE TABLE sessions (session_id VARCHAR(128) PRIMARY KEY)"))
+        conn.execute(text("CREATE TABLE chat_logs (id INTEGER PRIMARY KEY)"))
+    _ensure_missing_columns(legacy_engine)
+    inspector = inspect(legacy_engine)
+    assert "title" in {c["name"] for c in inspector.get_columns("sessions")}
+    assert "answer_json" in {c["name"] for c in inspector.get_columns("chat_logs")}
+    legacy_engine.dispose()
+
+    class _HistoryDummyWorkflow:
+        async def ainvoke(self, state: dict) -> dict:
+            q = state["user_query"]
+            return {
+                "final_answer": FinalAnswer(
+                    item="페트병" if "페트" in q else "소파",
+                    disposal_category="재활용품(무색페트)" if "페트" in q else "대형폐기물",
+                    steps=["라벨 제거 후 배출"] if "페트" in q else ["스티커 부착 후 배출"],
+                    warnings=["이물질 세척 필요"],
+                    citations=[Citation(doc_id="DICT_0123", title="페트병", source_type="external_recycling_dict")],
+                    is_fallback=False,
+                )
+            }
+
+    async def fake_wf():
+        return _HistoryDummyWorkflow()
+
+    monkeypatch.setattr(routes_module, "get_workflow_app", fake_wf)
+
+    assert client.post(
+        "/api/v1/chat",
+        json={"query": "투명 페트병 어떻게 버려?", "region": "서울특별시 강남구", "session_id": "hist-a"},
+    ).status_code == 200
+    assert client.post(
+        "/api/v1/chat",
+        json={"query": "소파 버리는 방법 알려줘", "region": "서울특별시 서초구", "session_id": "hist-b"},
+    ).status_code == 200
+
+    # 2) 세션 목록 조회·검색·필터링
+    all_sessions = client.get("/api/v1/sessions")
+    assert all_sessions.status_code == 200
+    s_data = all_sessions.json()
+    assert s_data["total"] == 2
+    assert s_data["items"][0]["session_id"] == "hist-b"
+    assert s_data["items"][1]["title"] == "투명 페트병 어떻게 버려?"
+    assert s_data["items"][1]["turn_count"] == 2
+
+    filtered_sessions = client.get("/api/v1/sessions", params={"q": "페트병"})
+    assert filtered_sessions.status_code == 200
+    assert [s["session_id"] for s in filtered_sessions.json()["items"]] == ["hist-a"]
+
+    # 3) 세션 제목 수정 (PATCH) 및 404 처리
+    renamed = client.patch("/api/v1/sessions/hist-a", json={"title": "강남구 페트병 정리방"})
+    assert renamed.status_code == 200
+    assert renamed.json()["title"] == "강남구 페트병 정리방"
+    assert client.patch("/api/v1/sessions/missing-id", json={"title": "없음"}).status_code == 404
+
+    # 4) 상세 채팅 기록 조회·검색·단건 조회·단건 삭제
+    hist_list = client.get("/api/v1/history", params={"session_id": "hist-a"})
+    assert hist_list.status_code == 200
+    h_data = hist_list.json()
+    assert h_data["total"] == 1
+    log_entry = h_data["items"][0]
+    assert log_entry["item"] == "페트병"
+    assert log_entry["answer"]["steps"] == ["라벨 제거 후 배출"]
+    assert log_entry["answer"]["citations"][0]["doc_id"] == "DICT_0123"
+
+    search_hist = client.get("/api/v1/history", params={"q": "소파", "region": "서울특별시 서초구"})
+    assert search_hist.status_code == 200
+    assert search_hist.json()["total"] == 1
+
+    log_id = log_entry["id"]
+    single = client.get(f"/api/v1/history/{log_id}")
+    assert single.status_code == 200
+    assert single.json()["query"] == "투명 페트병 어떻게 버려?"
+
+    deleted = client.delete(f"/api/v1/history/{log_id}")
+    assert deleted.status_code == 200
+    assert deleted.json() == {"deleted": True}
+    assert client.get(f"/api/v1/history/{log_id}").status_code == 404
+    assert client.get("/api/v1/sessions/hist-a").status_code == 200
+    clear_all_sessions()

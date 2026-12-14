@@ -138,11 +138,54 @@ class CustomRulesResponse(BaseModel):
 
 class SessionHistoryResponse(BaseModel):
     session_id: str
+    title: str | None = None
     region: str | None = None
     facility: str | None = None
     custom_space_name: str | None = None
     custom_rules: list[str] = Field(default_factory=list)
     turns: list[ChatTurn] = Field(default_factory=list)
+    updated_at: str | None = None
+
+
+class SessionUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+
+
+class SessionSummaryItem(BaseModel):
+    session_id: str
+    title: str
+    region: str | None = None
+    facility: str | None = None
+    custom_space_name: str | None = None
+    turn_count: int = 0
+    last_message_preview: str = ""
+    updated_at: str = ""
+
+
+class SessionListResponse(BaseModel):
+    total: int = 0
+    items: list[SessionSummaryItem] = Field(default_factory=list)
+
+
+class ChatHistoryItemResponse(BaseModel):
+    id: int
+    session_id: str | None = None
+    query: str
+    region: str | None = None
+    facility: str | None = None
+    item: str = ""
+    disposal_category: str = ""
+    is_fallback: bool = False
+    citation_count: int = 0
+    elapsed_ms: float = 0.0
+    channel: Literal["chat", "stream", "vision"] = "chat"
+    answer: dict[str, Any] | None = None
+    created_at: str = ""
+
+
+class ChatHistoryListResponse(BaseModel):
+    total: int = 0
+    items: list[ChatHistoryItemResponse] = Field(default_factory=list)
 
 
 class NeighborhoodMetaResponse(BaseModel):

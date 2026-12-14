@@ -18,6 +18,7 @@ from sqlalchemy import (
     Table,
     Text,
     create_engine,
+    inspect,
     text,
 )
 
@@ -29,6 +30,7 @@ sessions_table = Table(
     "sessions",
     metadata,
     Column("session_id", String(128), primary_key=True),
+    Column("title", String(200), nullable=True),
     Column("region", String(128), nullable=True),
     Column("facility", String(128), nullable=True),
     Column("custom_space_name", String(256), nullable=True),
@@ -51,6 +53,7 @@ chat_logs_table = Table(
     Column("citation_count", Integer, nullable=False, default=0),
     Column("elapsed_ms", Float, nullable=False, default=0.0),
     Column("channel", String(32), nullable=False, default="chat"),
+    Column("answer_json", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False, index=True),
 )
 
@@ -86,6 +89,24 @@ def _ensure_sqlite_dir(url: str) -> None:
         Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
 
 
+def _ensure_missing_columns(engine: Engine) -> None:
+    """기존 로컬 SQLite/DB 파일에 새 컬럼이 누락된 경우 안전하게 보강합니다."""
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    migrations = {
+        "sessions": [("title", "VARCHAR(200)")],
+        "chat_logs": [("answer_json", "TEXT")],
+    }
+    with engine.begin() as conn:
+        for table_name, columns in migrations.items():
+            if table_name not in existing_tables:
+                continue
+            existing_cols = {col["name"] for col in inspector.get_columns(table_name)}
+            for col_name, col_type in columns:
+                if col_name not in existing_cols:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
+
+
 def get_engine(database_url: str | None = None) -> Engine:
     url = _resolve_db_url(database_url)
     with _engine_lock:
@@ -101,6 +122,7 @@ def get_engine(database_url: str | None = None) -> Engine:
             _engines[url] = engine
         if url not in _initialized_urls:
             metadata.create_all(engine)
+            _ensure_missing_columns(engine)
             _initialized_urls.add(url)
         return engine
 
