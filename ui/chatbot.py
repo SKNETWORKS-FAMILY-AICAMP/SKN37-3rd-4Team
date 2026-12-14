@@ -1,13 +1,25 @@
 import inspect
 import logging
 import re
+import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from backend_adapter import ask
+from backend_adapter import (
+    ask,
+    delete_ui_session,
+    list_ui_sessions,
+    load_ui_session_messages,
+    rename_ui_session,
+    save_ui_feedback,
+)
 from easter_egg_game import render_chat_easter_egg
 from photo import clear_attachment, render_attachment
+
+_SEOUL_TZ = ZoneInfo("Asia/Seoul")
 
 _EGG_AVATARS = {
     "siren": "🚨",
@@ -38,17 +50,113 @@ def set_question(question):
         st.session_state.pending = question
 
 
+def _ensure_chat_session_id() -> str:
+    session_id = st.session_state.get("chat_session_id")
+    if not session_id:
+        session_id = uuid.uuid4().hex[:12]
+        st.session_state["chat_session_id"] = session_id
+    return session_id
+
+
+def _clear_feedback_state() -> None:
+    for key in list(st.session_state):
+        if key.startswith("feedback_"):
+            del st.session_state[key]
+
+
+def _format_history_time(raw: str | None) -> str:
+    if not raw:
+        return ""
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(_SEOUL_TZ).strftime("%m/%d %H:%M")
+    except ValueError:
+        return str(raw)[:16]
+
+
 def reset_chat():
     if st.session_state.get("chat_request"):
         return
     st.session_state.messages = []
+    st.session_state["chat_session_id"] = uuid.uuid4().hex[:12]
     st.session_state.pop("chat_queue", None)
     st.session_state.pop("pending", None)
     st.session_state.pop("siren_alert_active", None)
+    st.session_state.pop("history_rename_input", None)
     clear_attachment()
-    for key in list(st.session_state):
-        if key.startswith("feedback_"):
-            del st.session_state[key]
+    _clear_feedback_state()
+
+
+def _activate_loaded_session(session_id: str, loaded_messages: list[dict]) -> None:
+    st.session_state["chat_session_id"] = session_id
+    st.session_state.messages = loaded_messages
+    st.session_state.pop("chat_queue", None)
+    st.session_state.pop("pending", None)
+    st.session_state.pop("siren_alert_active", None)
+    st.session_state.pop("history_rename_input", None)
+    clear_attachment()
+    _clear_feedback_state()
+
+
+def render_history_popover(current_session_id: str, messages: list[dict]) -> None:
+    st.caption("이전 대화를 불러와 이어서 질문하거나 정리할 수 있습니다.")
+    search_query = st.text_input(
+        "기록 검색",
+        key="history_search_query",
+        placeholder="품목·질문·지역 검색",
+        label_visibility="collapsed",
+    )
+    sessions = list_ui_sessions(query=search_query, limit=15)
+
+    if messages or any(item.get("session_id") == current_session_id for item in sessions):
+        with st.container(key="history_rename_box"):
+            title_col, save_col = st.columns([2.2, 1.0], vertical_alignment="center")
+            new_title = title_col.text_input(
+                "대화 제목",
+                key="history_rename_input",
+                placeholder="현재 대화 제목 변경",
+                label_visibility="collapsed",
+            )
+            if save_col.button("제목 저장", key="history_rename_btn", width="stretch"):
+                if rename_ui_session(current_session_id, new_title):
+                    st.session_state.pop("history_rename_input", None)
+                    st.rerun()
+
+    if not sessions:
+        st.caption("저장된 대화가 아직 없습니다.")
+        return
+
+    for entry in sessions:
+        sid = str(entry.get("session_id") or "")
+        if not sid:
+            continue
+        title = str(
+            entry.get("title") or entry.get("last_message_preview") or sid
+        ).strip()
+        if len(title) > 28:
+            title = f"{title[:28]}…"
+        if sid == current_session_id:
+            title = f"{title} (현재)"
+        region_label = entry.get("region") or "전국"
+        turns = int(entry.get("turn_count") or 0)
+        ts = _format_history_time(entry.get("updated_at"))
+        meta = f"{region_label} · {turns}턴" + (f" · {ts}" if ts else "")
+
+        with st.container(border=True):
+            st.markdown(f"**{title}**")
+            st.caption(meta)
+            load_col, del_col = st.columns([1.4, 1.0])
+            if load_col.button("불러오기", key=f"hist_load_{sid}", width="stretch"):
+                _, loaded_messages = load_ui_session_messages(sid)
+                _activate_loaded_session(sid, loaded_messages)
+                st.rerun()
+            if del_col.button("삭제", key=f"hist_del_{sid}", width="stretch"):
+                delete_ui_session(sid)
+                if sid == current_session_id:
+                    reset_chat()
+                st.rerun()
 
 
 def render_sources(message):
@@ -102,6 +210,7 @@ def render_waiting(request):
 
 
 def render(region):
+    session_id = _ensure_chat_session_id()
     messages = st.session_state.setdefault("messages", [])
     queue = st.session_state.setdefault("chat_queue", [])
     request = st.session_state.get("chat_request")
@@ -118,23 +227,27 @@ def render(region):
             if label and (not status_log or status_log[-1] != label):
                 status_log.append(label)
 
-        if "on_status" in inspect.signature(ask).parameters:
-            request["future"] = pool.submit(
-                ask,
-                message["content"],
-                request["region"],
-                message["image"],
-                list(messages),
-                on_status=_on_status,
-            )
-        else:
-            request["future"] = pool.submit(
-                ask, message["content"], request["region"], message["image"], list(messages)
-            )
+        ask_params = inspect.signature(ask).parameters
+        ask_kwargs = {}
+        if "on_status" in ask_params:
+            ask_kwargs["on_status"] = _on_status
+        if "session_id" in ask_params:
+            ask_kwargs["session_id"] = session_id
+        request["future"] = pool.submit(
+            ask,
+            message["content"],
+            request["region"],
+            message["image"],
+            list(messages),
+            **ask_kwargs,
+        )
 
     with st.container(key="chat_header"):
-        title, reset = st.columns([3, 1], vertical_alignment="center")
+        title, history_col, reset = st.columns([2.1, 0.85, 1.05], vertical_alignment="center")
         title.title("분리배출 상담")
+        with history_col:
+            with st.popover("기록", width="stretch", disabled=request is not None):
+                render_history_popover(session_id, messages)
         reset.button("새 대화", width="stretch", on_click=reset_chat, disabled=request is not None)
 
     visible_messages = [*messages, request["message"]] if request else messages
@@ -157,10 +270,26 @@ def render(region):
                     st.markdown(_escape_markdown_tildes(message["content"]))
                 if message["role"] == "assistant":
                     render_sources(message)
-                    st.radio(
+                    rating_choice = st.radio(
                         "답변 평가", ["미평가", "도움 됨", "도움 안 됨"],
                         horizontal=True, key=f"feedback_{i}",
                     )
+                    saved_key = f"feedback_saved_{i}"
+                    if rating_choice != "미평가" and st.session_state.get(saved_key) != rating_choice:
+                        prev_query = (
+                            messages[i - 1]["content"]
+                            if i > 0 and messages[i - 1].get("role") == "user"
+                            else ""
+                        )
+                        if save_ui_feedback(
+                            session_id=session_id,
+                            query=prev_query or "(질문)",
+                            rating_label=rating_choice,
+                            answer_summary=message.get("content", ""),
+                            region=region,
+                            is_fallback=message.get("status") == "unavailable",
+                        ):
+                            st.session_state[saved_key] = rating_choice
 
         waiting_slot = st.container() if request else None
 
