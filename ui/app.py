@@ -14,6 +14,7 @@ import faq
 import dashboard
 import item_search
 import easter_egg_game
+import nearby
 
 from components import load_styles
 
@@ -115,7 +116,7 @@ with content:
 
         search_type = st.radio(
             "검색 유형",
-            ["품목 검색", "재활용 품목", "Q&A"],
+            ["품목 검색", "재활용 품목", "Q&A", "수거 장소"],
             horizontal=True,
             label_visibility="collapsed",
             key="search_type"
@@ -132,6 +133,10 @@ with content:
         elif search_type == "Q&A":
 
             faq.render()
+
+        elif search_type == "수거 장소":
+
+            nearby.render(region)
 
     elif menu == "성능":
 

@@ -346,3 +346,52 @@ class VisionAnalyzeResponse(BaseModel):
     suggested_query: str = ""
     clarification: str | None = None
     image_meta: dict[str, Any] = Field(default_factory=dict)
+
+
+class CollectionPointCreateRequest(BaseModel):
+    category: str = Field(..., min_length=1, max_length=64)
+    name: str = Field(..., min_length=1, max_length=200)
+    address: str = Field(default="", max_length=300)
+    sido: str = Field(default="", max_length=64)
+    sigungu: str = Field(default="", max_length=64)
+    dong: str | None = Field(default=None, max_length=64)
+    lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    lng: float | None = Field(default=None, ge=-180.0, le=180.0)
+    operating_hours: str | None = Field(default=None, max_length=128)
+    phone: str | None = Field(default=None, max_length=64)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class CollectionPointItem(BaseModel):
+    id: int | None = None
+    category: str
+    name: str
+    address: str = ""
+    sido: str = ""
+    sigungu: str = ""
+    dong: str | None = None
+    lat: float | None = None
+    lng: float | None = None
+    distance_m: int | None = None
+    operating_hours: str | None = None
+    phone: str | None = None
+    source: str = "public_csv"
+    note: str | None = None
+    map_url: str = ""
+
+
+class CollectionPointImportResponse(BaseModel):
+    imported_count: int = 0
+    skipped_count: int = 0
+    category_counts: dict[str, int] = Field(default_factory=dict)
+
+
+class NearbyCollectionPointsResponse(BaseModel):
+    total: int = 0
+    items: list[CollectionPointItem] = Field(default_factory=list)
+    resolved_coords: dict[str, float] | None = None
+    resolved_region: str | None = None
+    external_api_enabled: bool = False
+    sources_used: list[str] = Field(default_factory=list)
+    guidance: list[str] = Field(default_factory=list)
+    map_search_url: str = ""

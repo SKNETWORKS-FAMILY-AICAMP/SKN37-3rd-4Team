@@ -16,6 +16,9 @@ from src.schemas.frontend import (
     AdminMetricsResponse,
     ChatHistoryItemResponse,
     ChatHistoryListResponse,
+    CollectionPointCreateRequest,
+    CollectionPointImportResponse,
+    CollectionPointItem,
     CustomRulesRequest,
     CustomRulesResponse,
     EvaluationSummaryResponse,
@@ -26,6 +29,7 @@ from src.schemas.frontend import (
     FeedbackResponse,
     FrontendOptionsResponse,
     ItemCatalogResponse,
+    NearbyCollectionPointsResponse,
     NeighborhoodMetaResponse,
     PriceFiltersResponse,
     PriceLookupRequest,
@@ -59,6 +63,12 @@ from src.services.catalog_service import (
     search_items,
 )
 from src.services.database import check_db_connection, init_db
+from src.services.collection_point_service import (
+    delete_collection_point,
+    import_collection_points_from_csv,
+    search_nearby_collection_points,
+    upsert_collection_point,
+)
 from src.services.price_lookup import load_price_datasets
 from src.services.schedule_service import (
     get_region_schedule,
@@ -982,3 +992,86 @@ async def admin_metrics_endpoint(
     recent_limit: int = Query(default=20, ge=1, le=100),
 ) -> AdminMetricsResponse:
     return AdminMetricsResponse.model_validate(get_admin_metrics(recent_limit=recent_limit))
+
+
+@router.get("/collection-points/nearby", response_model=NearbyCollectionPointsResponse)
+async def nearby_collection_points_endpoint(
+    category: str | None = Query(default=None, description="의류수거함, 폐건전지, 폐의약품, 폐형광등, 소형가전, 종이팩"),
+    lat: float | None = Query(default=None, ge=-90.0, le=90.0),
+    lng: float | None = Query(default=None, ge=-180.0, le=180.0),
+    region: str | None = Query(default=None, description="시·도 또는 시·군·구 (예: 서울특별시 강남구)"),
+    dong: str | None = Query(default=None, description="읍·면·동 이름 (예: 역삼동)"),
+    radius_m: int = Query(default=2000, ge=100, le=20000),
+    limit: int = Query(default=20, ge=1, le=50),
+    include_external: bool = Query(default=True),
+) -> NearbyCollectionPointsResponse:
+    init_db()
+    result = await search_nearby_collection_points(
+        category=category,
+        lat=lat,
+        lng=lng,
+        region=region,
+        dong=dong,
+        radius_m=radius_m,
+        limit=limit,
+        include_external=include_external,
+    )
+    return NearbyCollectionPointsResponse.model_validate(result)
+
+
+@router.post(
+    "/collection-points",
+    response_model=CollectionPointItem,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_collection_point_endpoint(
+    request: CollectionPointCreateRequest,
+) -> CollectionPointItem:
+    init_db()
+    saved = upsert_collection_point(
+        category=request.category,
+        name=request.name,
+        address=request.address,
+        sido=request.sido,
+        sigungu=request.sigungu,
+        dong=request.dong,
+        lat=request.lat,
+        lng=request.lng,
+        operating_hours=request.operating_hours,
+        phone=request.phone,
+        source="manual",
+        note=request.note,
+    )
+    return CollectionPointItem.model_validate(saved)
+
+
+@router.post("/collection-points/import", response_model=CollectionPointImportResponse)
+async def import_collection_points_endpoint(
+    file: UploadFile = File(...),
+    default_category: str | None = Form(default=None),
+) -> CollectionPointImportResponse:
+    init_db()
+    content = await file.read()
+    if not content.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="비어 있는 CSV 파일입니다.",
+        )
+    summary = import_collection_points_from_csv(
+        content,
+        default_category=default_category,
+        source="public_csv",
+    )
+    return CollectionPointImportResponse.model_validate(summary)
+
+
+@router.delete("/collection-points/{point_id}")
+async def delete_collection_point_endpoint(point_id: int) -> dict[str, bool]:
+    init_db()
+    deleted = delete_collection_point(point_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"수거장소 ID({point_id})를 찾을 수 없습니다.",
+        )
+    return {"deleted": True}
