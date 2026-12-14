@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'core/app_theme.dart';
 import 'core/location_service.dart';
 import 'core/recycle_api_client.dart';
 import 'features/easter_eggs/easter_egg.dart';
@@ -18,26 +19,23 @@ class RecycleAllApp extends StatelessWidget {
     super.key,
     RecycleApiClient? apiClient,
     this.locationFetcher,
+    this.photoPicker,
   }) : apiClient = apiClient ?? RecycleApiClient();
 
   final RecycleApiClient apiClient;
   final GpsLocationFetcher? locationFetcher;
+  final PhotoPickerHandler? photoPicker;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Re:Cycle All',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2F6B57),
-          surface: const Color(0xFFF6FAF7),
-        ),
-      ),
+      theme: AppTheme.light(),
       home: MainShellPage(
         apiClient: apiClient,
         locationFetcher: locationFetcher,
+        photoPicker: photoPicker,
       ),
     );
   }
@@ -48,10 +46,12 @@ class MainShellPage extends StatefulWidget {
     super.key,
     required this.apiClient,
     this.locationFetcher,
+    this.photoPicker,
   });
 
   final RecycleApiClient apiClient;
   final GpsLocationFetcher? locationFetcher;
+  final PhotoPickerHandler? photoPicker;
 
   @override
   State<MainShellPage> createState() => _MainShellPageState();
@@ -147,7 +147,7 @@ class _MainShellPageState extends State<MainShellPage> {
                   child: Icon(
                     ok ? Icons.cloud_done : Icons.cloud_off,
                     size: 20,
-                    color: ok ? const Color(0xFF1B5E20) : const Color(0xFFB71C1C),
+                    color: ok ? AppColors.statusHealthy : AppColors.statusOffline,
                   ),
                 ),
               ),
@@ -165,9 +165,9 @@ class _MainShellPageState extends State<MainShellPage> {
                   margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFEE2E2),
+                    color: AppColors.sirenBg,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFEF4444)),
+                    border: Border.all(color: AppColors.sirenBorder),
                   ),
                   child: Row(
                     children: [
@@ -199,6 +199,7 @@ class _MainShellPageState extends State<MainShellPage> {
                           child: ChatSection(
                             apiClient: widget.apiClient,
                             region: _region,
+                            photoPicker: widget.photoPicker,
                             onSirenTriggered: () => setState(() => _sirenActive = true),
                             onMeasuredTurn: (sec, fallback) {
                               setState(() {

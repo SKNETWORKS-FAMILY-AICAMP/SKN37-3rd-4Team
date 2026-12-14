@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:recycle_all_app/core/location_service.dart';
 import 'package:recycle_all_app/core/recycle_api_client.dart';
 import 'package:recycle_all_app/features/easter_eggs/easter_egg.dart';
+import 'package:recycle_all_app/features/home/chat_section.dart';
 import 'package:recycle_all_app/main.dart';
 
 void main() {
@@ -254,5 +255,49 @@ void main() {
     await tester.drag(find.byType(ListView).last, const Offset(0, -400));
     await tester.pumpAndSettle();
     expect(find.textContaining('석관동 GPS 의류수거함'), findsOneWidget);
+  });
+
+  testWidgets('Photo attachment opens camera, gallery, and file sheet options', (tester) async {
+    PhotoSourceOption? selectedSource;
+    final samplePng = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    );
+
+    final mockClient = MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/health')) return http.Response('{"status":"ok"}', 200);
+      if (path.endsWith('/ready')) {
+        return http.Response(
+          '{"status":"ready","checks":{"database":{"ok":true},"chroma":{"ok":true,"doc_count":1403}}}',
+          200,
+        );
+      }
+      return http.Response('{}', 404);
+    });
+
+    final api = RecycleApiClient(client: mockClient, baseUrl: 'http://localhost:8000/api/v1');
+    await tester.pumpWidget(
+      RecycleAllApp(
+        apiClient: api,
+        photoPicker: (source) async {
+          selectedSource = source;
+          return PickedPhotoData(bytes: samplePng, name: 'camera_shot.png');
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('사진 첨부'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('카메라로 바로 찍기'), findsOneWidget);
+    expect(find.text('갤러리에서 선택'), findsOneWidget);
+    expect(find.text('내 파일에서 선택'), findsOneWidget);
+
+    await tester.tap(find.text('카메라로 바로 찍기'));
+    await tester.pumpAndSettle();
+
+    expect(selectedSource, PhotoSourceOption.camera);
+    expect(find.text('사진만 보내기'), findsOneWidget);
   });
 }
