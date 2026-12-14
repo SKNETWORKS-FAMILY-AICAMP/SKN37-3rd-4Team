@@ -63,6 +63,13 @@ from src.services.catalog_service import (
     search_items,
 )
 from src.services.database import check_db_connection, init_db
+from src.services.i18n_service import (
+    prepare_korean_query,
+    resolve_target_language,
+    translate_final_answer,
+    translate_markdown_text,
+    translate_text_list,
+)
 from src.services.collection_point_service import (
     delete_collection_point,
     import_collection_points_from_csv,
@@ -309,10 +316,12 @@ async def _execute_chat_request(
     pre_parsed_query: ParsedQuery | None = None,
 ) -> FinalAnswer:
     started = perf_counter()
+    target_lang = resolve_target_language(request.lang, request.query)
     initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(
         request,
         pre_parsed_query=pre_parsed_query,
     )
+    initial_state["user_query"] = await prepare_korean_query(initial_state["user_query"])
 
     try:
         app = await get_workflow_app()
@@ -329,6 +338,9 @@ async def _execute_chat_request(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="최종 답변이 생성되지 않았습니다.",
             )
+
+        if target_lang != "ko":
+            answer = await translate_final_answer(answer, target_lang)
 
         elapsed_ms = (perf_counter() - started) * 1000.0
         _persist_turn_and_log(
@@ -421,6 +433,7 @@ async def vision_analyze_endpoint(
     file: UploadFile = File(...),
     query: str = Form(default=""),
     detail: Literal["auto", "low", "high"] = Form(default="auto"),
+    lang: str = Form(default="auto"),
 ) -> VisionAnalyzeResponse:
     image_bytes = await file.read()
     try:
@@ -431,6 +444,7 @@ async def vision_analyze_endpoint(
             detail=str(exc),
         ) from exc
 
+    target_lang = resolve_target_language(lang, query)
     try:
         analysis, image_meta = await analyze_waste_photo(
             image=image_bytes,
@@ -444,12 +458,20 @@ async def vision_analyze_endpoint(
             detail="이미지 분석 중 내부 오류가 발생했습니다.",
         ) from exc
 
+    summary_out = analysis.summary
+    clarification_out = analysis.clarification
+    if target_lang != "ko":
+        if summary_out:
+            summary_out = await translate_markdown_text(summary_out, target_lang)
+        if clarification_out:
+            clarification_out = await translate_markdown_text(clarification_out, target_lang)
+
     return VisionAnalyzeResponse(
         is_waste_related=analysis.is_waste_related,
-        summary=analysis.summary,
+        summary=summary_out,
         items=[item.model_dump() for item in analysis.items],
         suggested_query=analysis.suggested_query,
-        clarification=analysis.clarification,
+        clarification=clarification_out,
         image_meta=image_meta,
     )
 
@@ -461,11 +483,13 @@ async def chat_vision_endpoint(
     facility: str | None = Form(default=None),
     session_id: str | None = Form(default=None),
     history: str | None = Form(default=None),
+    lang: str = Form(default="auto"),
     file: UploadFile | None = File(default=None),
 ) -> FinalAnswer:
     cleaned_query, image_bytes, media_type, parsed_history, chat_turns = await _parse_vision_inputs(
         query, history, file
     )
+    target_lang = resolve_target_language(lang, cleaned_query)
 
     pre_parsed: ParsedQuery | None = None
     if image_bytes is not None and interpret_multimodal_query is _DEFAULT_INTERPRET_MULTIMODAL:
@@ -487,7 +511,7 @@ async def chat_vision_endpoint(
                 analysis.clarification
                 or "사진에서 분리배출 또는 폐기물 대상을 확인하지 못했습니다. 버리려는 물건이 잘 보이도록 다시 올려주세요."
             )
-            return FinalAnswer(
+            non_waste = FinalAnswer(
                 item="비폐기물 이미지",
                 disposal_category="확인불가 (폐기물 미식별)",
                 steps=[],
@@ -495,8 +519,9 @@ async def chat_vision_endpoint(
                 citations=[],
                 is_fallback=True,
             )
+            return await translate_final_answer(non_waste, target_lang) if target_lang != "ko" else non_waste
         if analysis.clarification and not analysis.suggested_query.strip():
-            return FinalAnswer(
+            clarify_ans = FinalAnswer(
                 item="이미지·질의 확인",
                 disposal_category="추가 정보 필요",
                 steps=[analysis.clarification],
@@ -504,6 +529,7 @@ async def chat_vision_endpoint(
                 citations=[],
                 is_fallback=False,
             )
+            return await translate_final_answer(clarify_ans, target_lang) if target_lang != "ko" else clarify_ans
         effective_query = analysis.suggested_query.strip() or cleaned_query
         pre_parsed = build_parsed_query_from_vision(
             analysis,
@@ -526,7 +552,7 @@ async def chat_vision_endpoint(
                 detail="이미지·질의 해석 중 내부 오류가 발생했습니다.",
             ) from exc
         if clarification:
-            return FinalAnswer(
+            clarify_ans = FinalAnswer(
                 item="이미지·질의 확인",
                 disposal_category="추가 정보 필요",
                 steps=[clarification],
@@ -534,6 +560,7 @@ async def chat_vision_endpoint(
                 citations=[],
                 is_fallback=False,
             )
+            return await translate_final_answer(clarify_ans, target_lang) if target_lang != "ko" else clarify_ans
         effective_query = interpreted_q
     else:
         effective_query = cleaned_query
@@ -544,6 +571,7 @@ async def chat_vision_endpoint(
         facility=facility,
         session_id=session_id,
         history=chat_turns,
+        lang=target_lang,
     )
     return await _execute_chat_request(chat_req, channel="vision", pre_parsed_query=pre_parsed)
 
@@ -555,6 +583,7 @@ async def _stream_workflow_events(
     emit_initial_status: bool = True,
     pre_parsed_query: ParsedQuery | None = None,
 ):
+    target_lang = resolve_target_language(request.lang, request.query)
     initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(
         request,
         pre_parsed_query=pre_parsed_query,
@@ -565,6 +594,7 @@ async def _stream_workflow_events(
             {"node": "start", "label": "질의를 분석하고 있습니다..."},
         )
     try:
+        initial_state["user_query"] = await prepare_korean_query(initial_state["user_query"])
         app = await get_workflow_app()
         final_answer: FinalAnswer | None = None
 
@@ -585,6 +615,9 @@ async def _stream_workflow_events(
                 {"detail": "최종 답변이 생성되지 않았습니다."},
             )
             return
+
+        if target_lang != "ko":
+            final_answer = await translate_final_answer(final_answer, target_lang)
 
         elapsed_ms = (perf_counter() - started) * 1000.0
         _persist_turn_and_log(
@@ -627,12 +660,14 @@ async def chat_vision_stream_endpoint(
     facility: str | None = Form(default=None),
     session_id: str | None = Form(default=None),
     history: str | None = Form(default=None),
+    lang: str = Form(default="auto"),
     file: UploadFile | None = File(default=None),
 ) -> StreamingResponse:
     started = perf_counter()
     cleaned_query, image_bytes, _media_type, parsed_history, chat_turns = await _parse_vision_inputs(
         query, history, file
     )
+    target_lang = resolve_target_language(lang, cleaned_query)
 
     async def vision_event_generator():
         try:
@@ -672,6 +707,8 @@ async def chat_vision_stream_endpoint(
                         citations=[],
                         is_fallback=True,
                     )
+                    if target_lang != "ko":
+                        fallback = await translate_final_answer(fallback, target_lang)
                     yield _sse_event("answer", fallback.model_dump())
                     yield _sse_event("done", {"ok": True})
                     return
@@ -684,6 +721,8 @@ async def chat_vision_stream_endpoint(
                         citations=[],
                         is_fallback=False,
                     )
+                    if target_lang != "ko":
+                        clarify_ans = await translate_final_answer(clarify_ans, target_lang)
                     yield _sse_event("answer", clarify_ans.model_dump())
                     yield _sse_event("done", {"ok": True})
                     return
@@ -712,6 +751,8 @@ async def chat_vision_stream_endpoint(
                         citations=[],
                         is_fallback=False,
                     )
+                    if target_lang != "ko":
+                        clarify_ans = await translate_final_answer(clarify_ans, target_lang)
                     yield _sse_event("answer", clarify_ans.model_dump())
                     yield _sse_event("done", {"ok": True})
                     return
@@ -723,6 +764,7 @@ async def chat_vision_stream_endpoint(
                 facility=facility,
                 session_id=session_id,
                 history=chat_turns,
+                lang=target_lang,
             )
             async for chunk in _stream_workflow_events(
                 chat_req,
@@ -1004,6 +1046,7 @@ async def nearby_collection_points_endpoint(
     radius_m: int = Query(default=2000, ge=100, le=20000),
     limit: int = Query(default=20, ge=1, le=50),
     include_external: bool = Query(default=True),
+    lang: str = Query(default="ko", description="안내 문구 언어 (ko, en, zh-CN, zh-TW, vi, th, ja, uz, ru)"),
 ) -> NearbyCollectionPointsResponse:
     init_db()
     result = await search_nearby_collection_points(
@@ -1016,6 +1059,9 @@ async def nearby_collection_points_endpoint(
         limit=limit,
         include_external=include_external,
     )
+    target_lang = resolve_target_language(lang, region or dong or "")
+    if target_lang not in {"ko", "auto"} and result.get("guidance"):
+        result["guidance"] = await translate_text_list(list(result["guidance"]), target_lang)
     return NearbyCollectionPointsResponse.model_validate(result)
 
 

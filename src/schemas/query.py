@@ -20,6 +20,17 @@ class ChatRequest(BaseModel):
     history: list[ChatTurn] = Field(default_factory=list, description="이전 대화 턴 목록 (선택)")
     custom_space_name: str | None = Field(default=None, description="사용자 공간명 (예: 우리 아파트, OO빌라)")
     custom_rules: list[str] = Field(default_factory=list, description="사용자 등록 건물·아파트 자체 배출 규칙")
+    lang: str = Field(
+        default="auto",
+        description="응답 언어 (auto, ko, en, zh-CN, zh-TW, vi, th, ja, uz, ru 등)",
+    )
+
+    @field_validator("lang")
+    @classmethod
+    def normalize_lang(cls, value: str | None) -> str:
+        from src.services.i18n_service import normalize_lang_code
+
+        return normalize_lang_code(value)
 
     @field_validator("query")
     @classmethod
