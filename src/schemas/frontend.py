@@ -143,3 +143,84 @@ class SessionHistoryResponse(BaseModel):
     custom_space_name: str | None = None
     custom_rules: list[str] = Field(default_factory=list)
     turns: list[ChatTurn] = Field(default_factory=list)
+
+
+class NeighborhoodMetaResponse(BaseModel):
+    province: str
+    district: str
+    total: int = 0
+    neighborhoods: list[str] = Field(default_factory=list)
+
+
+class ScheduleCategoryItem(BaseModel):
+    prefix: str
+    label: str
+    days: str | None = None
+    time: str | None = None
+    next: str | None = None
+    next_date: str | None = None
+    today: bool = False
+    active_now: bool = False
+    known: bool = False
+
+
+class RegionScheduleResponse(BaseModel):
+    province: str = ""
+    district: str = ""
+    neighborhood: str = ""
+    region: str = ""
+    date_label: str = ""
+    any_known: bool = False
+    needs_neighborhood: bool = False
+    categories: list[ScheduleCategoryItem] = Field(default_factory=list)
+    non_collection_days: list[str] = Field(default_factory=list)
+    departments: list[str] = Field(default_factory=list)
+    source: str = ""
+
+
+class CatalogItemEntry(BaseModel):
+    item: str
+    category: str
+    category_path: str = ""
+    disposal_method: str = ""
+    notice: str = ""
+    source_url: str = ""
+    source: str = ""
+
+
+class ItemCatalogResponse(BaseModel):
+    categories: list[str] = Field(default_factory=list)
+    total_matches: int = 0
+    items: list[CatalogItemEntry] = Field(default_factory=list)
+
+
+class RecycleMarkEntry(BaseModel):
+    group: str
+    name: str
+    sample_items: str
+    method: str
+    warnings: str
+
+
+class RecycleMarksResponse(BaseModel):
+    groups: list[str] = Field(default_factory=list)
+    total: int = 0
+    marks: list[RecycleMarkEntry] = Field(default_factory=list)
+
+
+class FaqEntry(BaseModel):
+    question: str
+    answer: str
+    source: str
+
+
+class FaqListResponse(BaseModel):
+    total: int = 0
+    faqs: list[FaqEntry] = Field(default_factory=list)
+
+
+class EvaluationSummaryResponse(BaseModel):
+    passed: int = 0
+    total: int = 0
+    sample_seconds: float = 0.0
+    cases: list[dict[str, Any]] = Field(default_factory=list)

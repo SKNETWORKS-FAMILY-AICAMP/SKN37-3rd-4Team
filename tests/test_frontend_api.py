@@ -446,3 +446,125 @@ async def test_guard_and_generate_support_custom_rules(monkeypatch: pytest.Monke
     assert "USER_CUSTOM_RULE" in gen_prompts_seen[0]
     cited_ids = [c.doc_id for c in ans_res["final_answer"].citations]
     assert cited_ids == ["USER_CUSTOM_RULE"]
+
+
+def test_migrated_schedule_and_catalog_endpoints() -> None:
+    client = TestClient(app)
+
+    nb_resp = client.get(
+        "/api/v1/meta/neighborhoods",
+        params={"province": "서울특별시", "district": "서초구"},
+    )
+    assert nb_resp.status_code == 200
+    assert "방배2동" in nb_resp.json()["neighborhoods"]
+
+    sched_resp = client.get(
+        "/api/v1/schedule",
+        params={"province": "대전광역시", "district": "유성구", "neighborhood": "지족동"},
+    )
+    assert sched_resp.status_code == 200
+    sched = sched_resp.json()
+    assert sched["any_known"] is True
+    assert len(sched["categories"]) == 3
+    assert any("설날" in d for d in sched["non_collection_days"])
+
+    missing_sched = client.get("/api/v1/schedule", params={"region": "전국"})
+    assert missing_sched.status_code == 422
+
+    marks_resp = client.get("/api/v1/catalog/marks")
+    assert marks_resp.status_code == 200
+    assert marks_resp.json()["total"] == 25
+
+    vinyl_marks = client.get("/api/v1/catalog/marks", params={"group": "비닐류"})
+    assert vinyl_marks.status_code == 200
+    assert vinyl_marks.json()["total"] == 6
+
+    items_resp = client.get("/api/v1/catalog/items", params={"query": "유니폼"})
+    assert items_resp.status_code == 200
+    assert items_resp.json()["total_matches"] >= 1
+
+    faqs_resp = client.get("/api/v1/catalog/faqs", params={"query": "아이스팩"})
+    assert faqs_resp.status_code == 200
+    assert faqs_resp.json()["total"] >= 1
+
+    eval_resp = client.get("/api/v1/catalog/evaluation")
+    assert eval_resp.status_code == 200
+    eval_data = eval_resp.json()
+    assert eval_data["passed"] == eval_data["total"] == 15
+    assert eval_data["sample_seconds"] > 0
+
+
+def test_chat_vision_endpoint_validation_and_workflow(monkeypatch: pytest.MonkeyPatch) -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    import src.api.routes as routes_module
+
+    client = TestClient(app)
+
+    # 1) 질문/파일 모두 누락 -> 422
+    empty_resp = client.post("/api/v1/chat/vision", data={"query": "   "})
+    assert empty_resp.status_code == 422
+
+    # 2) 손상된 이미지 -> 422
+    bad_img = client.post(
+        "/api/v1/chat/vision",
+        data={"query": "이거 어떻게 버려?"},
+        files={"file": ("broken.png", b"not-an-image", "image/png")},
+    )
+    assert bad_img.status_code == 422
+
+    buf = BytesIO()
+    Image.new("RGB", (8, 8)).save(buf, format="PNG")
+    png_bytes = buf.getvalue()
+
+    # 3) 재질 확인이 필요할 때 되묻기 응답 반환
+    async def mock_interpret_clarify(*args, **kwargs):
+        return "", "용기인지 비닐 포장재인지 알려주세요."
+
+    monkeypatch.setattr(routes_module, "interpret_multimodal_query", mock_interpret_clarify)
+    clarify_resp = client.post(
+        "/api/v1/chat/vision",
+        data={"query": "이거 어떻게 버려?"},
+        files={"file": ("sample.png", png_bytes, "image/png")},
+    )
+    assert clarify_resp.status_code == 200
+    assert clarify_resp.json()["disposal_category"] == "추가 정보 필요"
+
+    # 4) 정상 해석 후 워크플로우 실행
+    async def mock_interpret_ok(question, image=None, media_type=None, history=None, client=None):
+        assert image == png_bytes
+        assert media_type == "image/png"
+        return "투명 페트병 어떻게 버려?", None
+
+    seen_states: list[dict] = []
+
+    class _DummyWorkflow:
+        async def ainvoke(self, state: dict) -> dict:
+            seen_states.append(state)
+            return {
+                "final_answer": FinalAnswer(
+                    item="투명 페트병",
+                    disposal_category="재활용품(무색페트)",
+                    steps=["라벨을 제거하고 압착해 전용함에 배출합니다."],
+                    citations=[Citation(doc_id="DICT_0123", title="페트병", source_type="external_recycling_dict")],
+                    is_fallback=False,
+                )
+            }
+
+    async def fake_wf():
+        return _DummyWorkflow()
+
+    monkeypatch.setattr(routes_module, "interpret_multimodal_query", mock_interpret_ok)
+    monkeypatch.setattr(routes_module, "get_workflow_app", fake_wf)
+
+    ok_resp = client.post(
+        "/api/v1/chat/vision",
+        data={"query": "이거 어떻게 버려?", "region": "서울특별시 강남구", "session_id": "vis-1"},
+        files={"file": ("pet.png", png_bytes, "image/png")},
+    )
+    assert ok_resp.status_code == 200
+    assert ok_resp.json()["item"] == "투명 페트병"
+    assert seen_states[0]["user_query"] == "투명 페트병 어떻게 버려?"
+    assert seen_states[0]["user_region"] == "서울특별시 강남구"
