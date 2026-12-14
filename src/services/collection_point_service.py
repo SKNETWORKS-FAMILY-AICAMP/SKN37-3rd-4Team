@@ -33,8 +33,24 @@ COLLECTION_CATEGORIES: tuple[str, ...] = (
 _CATEGORY_SYNONYMS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("의류수거함", ("헌옷", "헌 옷", "의류수거함", "의류 수거함", "의류함", "헌옷수거함", "중고의류")),
     ("폐의약품", ("폐의약품", "의약품", "폐약", "남은약", "남은 약", "알약", "시럽약", "약국수거", "물약")),
-    ("폐건전지", ("폐건전지", "건전지", "보조배터리", "배터리", "리튬배터리", "단추형전지")),
-    ("폐형광등", ("폐형광등", "형광등", "폐전구", "전구", "led등")),
+    (
+        "폐건전지",
+        (
+            "폐건전지",
+            "폐전지",
+            "건전지",
+            "보조배터리",
+            "배터리",
+            "리튬배터리",
+            "단추형전지",
+            "알카라인전지",
+            "망간전지",
+            "리튬전지",
+            "니켈-카드뮴전지",
+            "니켈카드뮴",
+        ),
+    ),
+    ("폐형광등", ("폐형광등", "형광등", "형광램프", "폐전구", "전구", "led등", "폐led", "led조명", "led")),
     ("소형가전", ("소형가전", "폐가전", "소형 폐가전", "전자제품", "충전기", "가전수거")),
     ("종이팩", ("종이팩", "우유팩", "멸균팩", "두유팩")),
 )
@@ -78,7 +94,7 @@ _KAKAO_SEARCH_QUERIES: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 _CSV_COL_CANDIDATES: dict[str, tuple[str, ...]] = {
-    "category": ("분류", "카테고리", "수거함유형", "품목", "유형", "category", "type"),
+    "category": ("분류", "카테고리", "수거함유형", "수거품목명", "품목", "유형", "category", "type"),
     "name": (
         "설치장소명",
         "설치장소",
@@ -90,19 +106,17 @@ _CSV_COL_CANDIDATES: dict[str, tuple[str, ...]] = {
         "기관명",
         "관리구역명",
         "수거함위치",
-        "세부위치",
         "name",
     ),
     "address": (
         "소재지도로명주소",
         "도로명주소",
-        "소재지지번주소",
-        "지번주소",
         "주소",
         "소재지",
         "상세주소",
         "address",
     ),
+    "jibun_address": ("소재지지번주소", "지번주소"),
     "sido": ("시도명", "시도", "sido", "province"),
     "sigungu": ("시군구명", "시군구", "자치구", "구군", "sigungu", "district"),
     "dong": ("읍면동명", "읍면동", "행정동", "법정동", "동명", "동", "dong", "neighborhood"),
@@ -111,7 +125,8 @@ _CSV_COL_CANDIDATES: dict[str, tuple[str, ...]] = {
     "operating_hours": ("운영시간", "이용시간", "개방시간", "operating_hours", "hours"),
     "phone": ("전화번호", "연락처", "관리기관전화번호", "대표전화", "phone", "tel"),
     "external_id": ("관리번호", "수거함번호", "id", "external_id", "연번"),
-    "note": ("비고", "설치위치설명", "안내", "메모", "note"),
+    "provider_code": ("제공기관코드",),
+    "note": ("상세위치", "세부위치내용", "세부위치", "설치위치설명", "비고", "안내", "메모", "note"),
 }
 
 
@@ -379,21 +394,63 @@ def _resolve_col_map(fieldnames: list[str] | None) -> dict[str, str]:
     return resolved
 
 
+def _expand_categories(raw_cat: str, fallback_cat: str | None, context_text: str) -> list[str]:
+    """복합 수거품목('폐형광등+폐건전지' 등)을 정규화된 개별 카테고리 목록으로 확장합니다."""
+    if raw_cat:
+        found: list[str] = []
+        for part in re.split(r"[+,/·|]+", raw_cat):
+            norm = normalize_collection_category(part)
+            if norm and norm not in found:
+                found.append(norm)
+        if found:
+            return found
+    detected = detect_collection_category(context_text)
+    if detected:
+        return [detected]
+    return [fallback_cat or "기타"]
+
+
 def import_collection_points_from_csv(
     content: bytes,
     *,
     default_category: str | None = None,
     source: str = "public_csv",
 ) -> dict[str, Any]:
-    """공공데이터(헌옷·폐건전지·폐의약품 등) CSV 바이트를 파싱해 DB에 upsert 합니다."""
+    """공공데이터(헌옷·폐건전지·폐의약품 등) CSV 바이트를 배치 파싱해 DB에 upsert 합니다."""
     text = _decode_csv_bytes(content)
     reader = csv.DictReader(io.StringIO(text))
     col_map = _resolve_col_map(reader.fieldnames)
     fallback_cat = normalize_collection_category(default_category)
 
+    engine = get_engine()
+    clean_source = (source or "public_csv").strip()[:64]
+    now = datetime.now(timezone.utc)
+
+    with engine.connect() as conn:
+        existing_rows = conn.execute(
+            select(
+                collection_points_table.c.id,
+                collection_points_table.c.category,
+                collection_points_table.c.name,
+                collection_points_table.c.address,
+                collection_points_table.c.external_id,
+            ).where(collection_points_table.c.source == clean_source)
+        ).all()
+
+    by_ext: dict[tuple[str, str], int] = {}
+    by_natural: dict[tuple[str, str, str], int] = {}
+    for row in existing_rows:
+        if row.external_id:
+            by_ext[(row.category, row.external_id)] = row.id
+        by_natural[(row.category, row.name, row.address)] = row.id
+
     imported_count = 0
     skipped_count = 0
     category_counts: dict[str, int] = {}
+    to_insert: list[dict[str, Any]] = []
+    to_update: list[tuple[int, dict[str, Any]]] = []
+    seen_batch_ext: set[tuple[str, str]] = set()
+    seen_batch_nat: set[tuple[str, str, str]] = set()
 
     for raw_row in reader:
         def _val(field: str) -> str:
@@ -401,38 +458,90 @@ def import_collection_points_from_csv(
             return str(raw_row.get(col) or "").strip() if col else ""
 
         name = _val("name")
-        address = _val("address")
+        road_addr = _val("address")
+        jibun_addr = _val("jibun_address")
+        address = road_addr or jibun_addr
         if not name and not address:
             skipped_count += 1
             continue
-        raw_cat = _val("category")
-        category = (
-            normalize_collection_category(raw_cat)
-            or detect_collection_category(f"{name} {address}")
-            or fallback_cat
-            or "기타"
-        )
-        display_name = name or f"{category} ({address[:30]})"
+
+        sido_in = _val("sido")
+        sigungu_in = _val("sigungu")
+        dong_in = _val("dong")
+        _, _, road_dong = _split_korean_address(road_addr)
+        inf_sido, inf_sigungu, jibun_dong = _split_korean_address(jibun_addr or address)
+        final_sido = _normalize_sido_token(sido_in or inf_sido)[:64]
+        final_sigungu = (sigungu_in or inf_sigungu).strip()[:64]
+        final_dong = ((dong_in or jibun_dong or road_dong or "").strip()[:64]) or None
+
         lat = _parse_float_coord(_val("lat"), min_val=-90.0, max_val=90.0)
         lng = _parse_float_coord(_val("lng"), min_val=-180.0, max_val=180.0)
-
-        upsert_collection_point(
-            category=category,
-            name=display_name,
-            address=address,
-            sido=_val("sido"),
-            sigungu=_val("sigungu"),
-            dong=_val("dong") or None,
-            lat=lat,
-            lng=lng,
-            operating_hours=_val("operating_hours") or None,
-            phone=_val("phone") or None,
-            source=source,
-            external_id=_val("external_id") or None,
-            note=_val("note") or None,
+        raw_ext = _val("external_id")
+        provider_code = _val("provider_code")
+        base_ext = (
+            f"{provider_code or f'{final_sido}:{final_sigungu}'}:{raw_ext}".strip(":")
+            if raw_ext
+            else None
         )
-        imported_count += 1
-        category_counts[category] = category_counts.get(category, 0) + 1
+        raw_cat = _val("category")
+        categories = _expand_categories(raw_cat, fallback_cat, f"{name} {address}")
+        note_text = _val("note") or None
+        hours_text = _val("operating_hours")[:128] or None
+        phone_text = _val("phone")[:64] or None
+
+        for category in categories:
+            display_name = (name or f"{category} ({address[:30]})")[:200]
+            clean_addr = address[:300]
+            ext_key = (
+                (f"{base_ext}:{category}" if len(categories) > 1 else base_ext)[:128]
+                if base_ext
+                else None
+            )
+
+            row_values = {
+                "category": category,
+                "name": display_name,
+                "address": clean_addr,
+                "sido": final_sido,
+                "sigungu": final_sigungu,
+                "dong": final_dong,
+                "lat": lat,
+                "lng": lng,
+                "operating_hours": hours_text,
+                "phone": phone_text,
+                "source": clean_source,
+                "external_id": ext_key,
+                "note": note_text,
+            }
+
+            existing_id = (
+                by_ext.get((category, ext_key)) if ext_key else None
+            ) or by_natural.get((category, display_name, clean_addr))
+
+            if existing_id is not None:
+                to_update.append((existing_id, row_values))
+            else:
+                nat_key = (category, display_name, clean_addr)
+                if (ext_key and (category, ext_key) in seen_batch_ext) or nat_key in seen_batch_nat:
+                    skipped_count += 1
+                    continue
+                if ext_key:
+                    seen_batch_ext.add((category, ext_key))
+                seen_batch_nat.add(nat_key)
+                to_insert.append({**row_values, "created_at": now})
+
+            imported_count += 1
+            category_counts[category] = category_counts.get(category, 0) + 1
+
+    with engine.begin() as conn:
+        for idx in range(0, len(to_insert), 1000):
+            conn.execute(collection_points_table.insert(), to_insert[idx : idx + 1000])
+        for row_id, values in to_update:
+            conn.execute(
+                collection_points_table.update()
+                .where(collection_points_table.c.id == row_id)
+                .values(**values)
+            )
 
     return {
         "imported_count": imported_count,
@@ -440,6 +549,50 @@ def import_collection_points_from_csv(
         "category_counts": category_counts,
         "detected_columns": col_map,
     }
+
+
+def load_collection_points_directory(
+    directory: str | Path | None = None,
+) -> dict[str, Any]:
+    """지정 폴더의 공공데이터 수거함 CSV 전체를 DB에 일괄 적재합니다."""
+    target_dir = Path(directory or getattr(settings, "collection_points_dir", "./data/raw/collection_points"))
+    if not target_dir.is_dir():
+        return {"files_loaded": 0, "imported_count": 0, "category_counts": {}}
+
+    total_imported = 0
+    total_counts: dict[str, int] = {}
+    files_loaded = 0
+
+    for csv_path in sorted(target_dir.glob("*.csv")):
+        default_cat = detect_collection_category(csv_path.stem)
+        summary = import_collection_points_from_csv(
+            csv_path.read_bytes(),
+            default_category=default_cat,
+            source=f"public_csv:{csv_path.stem}",
+        )
+        files_loaded += 1
+        total_imported += summary["imported_count"]
+        for cat, cnt in summary["category_counts"].items():
+            total_counts[cat] = total_counts.get(cat, 0) + cnt
+
+    return {
+        "files_loaded": files_loaded,
+        "imported_count": total_imported,
+        "category_counts": total_counts,
+    }
+
+
+def ensure_default_collection_points_loaded() -> None:
+    """실서비스 런타임에서 collection_points 테이블이 비어 있을 때만 기본 CSV 폴더를 적재합니다."""
+    import sys
+
+    if "pytest" in sys.modules:
+        return
+    engine = get_engine()
+    with engine.connect() as conn:
+        has_any = conn.execute(select(collection_points_table.c.id).limit(1)).first()
+    if has_any is None:
+        load_collection_points_directory()
 
 
 def _extract_region_tokens(region: str | None, dong: str | None = None) -> tuple[str, str, str]:
@@ -491,6 +644,28 @@ def query_db_collection_points(
     stmt = select(collection_points_table)
     if norm_cat:
         stmt = stmt.where(collection_points_table.c.category == norm_cat)
+    if lat is not None and lng is not None:
+        dlat = radius_m / 111_000.0
+        dlng = radius_m / (111_000.0 * max(0.2, math.cos(math.radians(lat))))
+        stmt = stmt.where(
+            and_(
+                collection_points_table.c.lat.is_not(None),
+                collection_points_table.c.lng.is_not(None),
+                collection_points_table.c.lat >= lat - dlat,
+                collection_points_table.c.lat <= lat + dlat,
+                collection_points_table.c.lng >= lng - dlng,
+                collection_points_table.c.lng <= lng + dlng,
+            )
+        )
+    elif sigungu:
+        stmt = stmt.where(collection_points_table.c.sigungu.contains(sigungu))
+    elif sido:
+        stmt = stmt.where(collection_points_table.c.sido == sido)
+    elif clean_dong:
+        stmt = stmt.where(
+            collection_points_table.c.dong.contains(clean_dong)
+            | collection_points_table.c.address.contains(clean_dong)
+        )
 
     with engine.connect() as conn:
         rows = conn.execute(stmt).all()
@@ -709,6 +884,7 @@ async def search_nearby_collection_points(
     include_external: bool = True,
 ) -> dict[str, Any]:
     """DB 적재 수거함과 선택적 카카오 로컬 API 결과를 병합해 주변 수거장소를 반환합니다."""
+    ensure_default_collection_points_loaded()
     norm_cat = normalize_collection_category(category)
     clean_region = " ".join(p for p in (region or "", dong or "") if p).strip() or None
     external_enabled = bool((getattr(settings, "kakao_rest_api_key", "") or "").strip())

@@ -65,6 +65,21 @@ def test_import_korean_csv_and_upsert_deduplication() -> None:
     )
     assert again["imported_count"] == 2
 
+    # 복합 수거품목명('폐형광등+폐건전지') 및 지번주소 동 추출, 제공기관별 동일 관리번호 충돌 방지 확인
+    multi_csv = "\n".join(
+        [
+            "관리번호,설치장소명,시도명,시군구명,소재지도로명주소,소재지지번주소,위도,경도,수거품목명,제공기관코드,상세위치",
+            "1,경포동사무소,강원특별자치도,강릉시,강원특별자치도 강릉시 운정길 16,강원특별자치도 강릉시 난곡동 88-3,37.7838,128.8806,폐형광등+폐건전지,4201000,1층 현관",
+            "1,석관동주민센터,서울특별시,성북구,서울특별시 성북구 화랑로 310,서울특별시 성북구 석관동 168-31,37.6137,127.0626,폐건전지,3070000,정문 옆",
+        ]
+    )
+    multi_summary = import_collection_points_from_csv(
+        multi_csv.encode("cp949"),
+        source="test_multi_csv",
+    )
+    assert multi_summary["category_counts"]["폐형광등"] == 1
+    assert multi_summary["category_counts"]["폐건전지"] == 2
+
     # Haversine 거리 계산 및 MCP 연계 확인
     dist = haversine_distance_m(37.4951, 127.0332, 37.5103, 127.0438)
     assert 1500 < dist < 2500
