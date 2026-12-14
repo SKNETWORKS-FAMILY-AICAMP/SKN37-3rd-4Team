@@ -251,6 +251,7 @@ async def _request(
 ) -> dict:
     from configs.settings import settings
     from src.api.routes import build_stream_status_payload
+    from src.graph.nodes.guard_node import looks_obviously_ood
     from src.rag.vector_store import require_populated_collection
     from src.utils.llm_factory import request_openai_client
 
@@ -269,7 +270,7 @@ async def _request(
         raise ConfigurationError("AI 상담을 시작하려면 OpenAI API 키를 설정해 주세요.")
 
     with_context = image is not None or bool(history)
-    if not with_context:
+    if not with_context and not looks_obviously_ood(question):
         require_populated_collection()
 
     async with request_openai_client() as client:

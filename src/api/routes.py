@@ -6,7 +6,7 @@ import logging
 from typing import Any, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from src.graph.nodes.clarify_node import get_mark_table
 from src.graph.workflow import build_workflow
@@ -23,6 +23,7 @@ from src.schemas.frontend import (
     PriceFiltersResponse,
     PriceLookupRequest,
     PriceLookupResponse,
+    ReadinessResponse,
     RecycleMarksResponse,
     RegionMetaResponse,
     RegionScheduleResponse,
@@ -161,6 +162,60 @@ def build_stream_status_payload(node_name: str, upd: Any) -> dict[str, Any]:
 @router.get("/health")
 async def health_check() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@router.get("/ready", response_model=ReadinessResponse)
+async def readiness_check() -> ReadinessResponse | JSONResponse:
+    checks: dict[str, dict[str, Any]] = {}
+
+    try:
+        wf = await get_workflow_app()
+        checks["workflow"] = {"ok": wf is not None}
+    except Exception as exc:
+        logger.warning("Readiness workflow check failed: %s", exc)
+        checks["workflow"] = {"ok": False, "detail": type(exc).__name__}
+
+    try:
+        collection = get_chroma_collection()
+        doc_count = int(collection.count())
+        checks["chroma"] = {"ok": doc_count > 0, "doc_count": doc_count}
+    except Exception as exc:
+        logger.warning("Readiness chroma check failed: %s", exc)
+        checks["chroma"] = {"ok": False, "detail": type(exc).__name__}
+
+    try:
+        datasets = load_price_datasets()
+        row_counts = {
+            domain: int(len(entry["candidates"]))
+            for domain, entry in datasets.items()
+        }
+        checks["price_csv"] = {
+            "ok": all(count > 0 for count in row_counts.values()),
+            "rows": row_counts,
+        }
+    except Exception as exc:
+        logger.warning("Readiness price_csv check failed: %s", exc)
+        checks["price_csv"] = {"ok": False, "detail": type(exc).__name__}
+
+    try:
+        schedule_df = load_schedule()
+        row_count = int(len(schedule_df))
+        checks["schedule_csv"] = {"ok": row_count > 0, "rows": row_count}
+    except Exception as exc:
+        logger.warning("Readiness schedule_csv check failed: %s", exc)
+        checks["schedule_csv"] = {"ok": False, "detail": type(exc).__name__}
+
+    all_ready = all(item.get("ok") is True for item in checks.values())
+    payload = ReadinessResponse(
+        status="ready" if all_ready else "not_ready",
+        checks=checks,
+    )
+    if not all_ready:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=payload.model_dump(),
+        )
+    return payload
 
 
 async def _execute_chat_request(request: ChatRequest) -> FinalAnswer:

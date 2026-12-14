@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from configs.settings import settings
+from src.graph.nodes.guard_node import looks_obviously_ood
 from src.graph.state import AgentState
 from src.schemas.query import ParsedQuery
 from src.utils.llm_factory import build_parse_kwargs, get_async_openai_client, load_prompts
@@ -178,6 +179,20 @@ def _quick_heuristic_parse(state: AgentState) -> ParsedQuery | None:
 
 
 async def parse_query_node(state: AgentState) -> dict:
+    if looks_obviously_ood(state["user_query"]):
+        return {
+            "parsed_query": ParsedQuery(
+                item="문의하신 대상",
+                material="",
+                condition="",
+                search_keywords=[],
+                region="전국",
+                facility="공통",
+                needs_mcp=False,
+            ),
+            "search_query": "",
+        }
+
     use_fast_parse = bool(getattr(settings, "use_fast_parse", True))
     parsed: ParsedQuery | None = _quick_heuristic_parse(state) if use_fast_parse else None
 

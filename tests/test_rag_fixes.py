@@ -115,3 +115,41 @@ def test_build_parse_kwargs_reasoning_effort() -> None:
     assert build_parse_kwargs("o3-mini", reasoning_effort="none") == {}
     assert build_parse_kwargs("o3-mini", reasoning_effort="low") == {"reasoning_effort": "low"}
     assert build_parse_kwargs("gpt-6-luna", reasoning_effort="") == {}
+
+
+async def test_daily_ood_fast_short_circuit_without_disposal_false_positive(monkeypatch) -> None:
+    from src.graph.edges import route_after_guard
+    from src.graph.nodes import guard_node, parse_node, retrieve_node
+    from src.schemas.retrieval import EvidenceCheckResult
+
+    assert guard_node.looks_obviously_ood("오늘 강남역 맛집 추천해줘") is True
+    assert guard_node.looks_obviously_ood("내일 서울 날씨 어때?") is True
+    assert guard_node.looks_obviously_ood("맛집에서 나온 음식물쓰레기 어떻게 버려?") is False
+    assert guard_node.looks_obviously_ood("우주선 티타늄 폐기물 화성 기지에서 어떻게 분리수거해?") is True
+
+    # 명백한 일상 OOD는 parse/retrieve 단계에서 LLM/임베딩 호출 없이 통과
+    monkeypatch.setattr(
+        parse_node,
+        "get_async_openai_client",
+        lambda: (_ for _ in ()).throw(AssertionError("LLM should not be called")),
+    )
+    monkeypatch.setattr(
+        retrieve_node,
+        "aembed_query_texts",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("Embeddings should not be called")),
+    )
+    parsed_res = await parse_node.parse_query_node({"user_query": "오늘 강남역 맛집 추천해줘"})
+    assert parsed_res["parsed_query"].region == "전국"
+    ret_res = await retrieve_node.retrieve_docs_node({"user_query": "오늘 강남역 맛집 추천해줘"})
+    assert ret_res["retrieved_chunks"] == []
+    guard_res = await guard_node.evidence_guard_node({"user_query": "오늘 강남역 맛집 추천해줘"})
+    assert guard_res["evidence_check"].is_sufficient is False
+    assert route_after_guard({"evidence_check": guard_res["evidence_check"], "retry_count": 1}) == "fallback"
+
+    # LLM 가드가 '범위 밖' 사유를 반환하고 refined_query가 없으면 재검색 없이 즉시 fallback
+    llm_ood = EvidenceCheckResult(
+        is_sufficient=False,
+        reason="생활 폐기물 분리배출 범위 밖 질의입니다.",
+        refined_query=None,
+    )
+    assert route_after_guard({"evidence_check": llm_ood, "retry_count": 1}) == "fallback"
