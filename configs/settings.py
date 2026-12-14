@@ -20,6 +20,7 @@ class Settings(BaseSettings):
 
     chroma_persist_dir: str = "./data/chroma_db_v2"
     chroma_collection_name: str = "waste_rules_v2"
+    database_url: str = "sqlite:///./data/recycle_all.db"
 
     mcp_server_script: str = "./mcp_server/server.py"
     mcp_server_transport: str = "stdio"

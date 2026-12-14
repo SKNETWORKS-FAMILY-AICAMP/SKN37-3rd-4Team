@@ -568,3 +568,107 @@ def test_chat_vision_endpoint_validation_and_workflow(monkeypatch: pytest.Monkey
     assert ok_resp.json()["item"] == "투명 페트병"
     assert seen_states[0]["user_query"] == "투명 페트병 어떻게 버려?"
     assert seen_states[0]["user_region"] == "서울특별시 강남구"
+
+
+def test_db_persistence_feedback_and_admin_metrics(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.services.database import chat_logs_table, feedback_table, get_engine, reset_db_engine
+
+    clear_all_sessions()
+    with get_engine().begin() as conn:
+        conn.execute(chat_logs_table.delete())
+        conn.execute(feedback_table.delete())
+
+    class _PersistDummyWorkflow:
+        async def ainvoke(self, state: dict) -> dict:
+            is_fb = "맛집" in state["user_query"]
+            return {
+                "final_answer": FinalAnswer(
+                    item="음식물쓰레기" if not is_fb else "문의하신 대상",
+                    disposal_category="음식물류폐기물" if not is_fb else "확인불가 (공식 지침 미등록)",
+                    steps=["1층 RFID 배출"] if not is_fb else [],
+                    citations=[] if is_fb else [Citation(doc_id="USER_CUSTOM_RULE", title="규칙", source_type="user_custom_rule")],
+                    is_fallback=is_fb,
+                )
+            }
+
+    async def fake_wf():
+        return _PersistDummyWorkflow()
+
+    monkeypatch.setattr(routes_module, "get_workflow_app", fake_wf)
+
+    # 1) 세션 커스텀 규칙 및 대화 저장
+    upsert = client.post(
+        "/api/v1/sessions/persist-1/custom-rules",
+        json={"space_name": "행복아파트", "rules": ["음식물은 1층 RFID"]},
+    )
+    assert upsert.status_code == 200
+
+    c1 = client.post(
+        "/api/v1/chat",
+        json={"query": "음식물 어떻게 버려?", "region": "서울특별시 강남구", "session_id": "persist-1"},
+    )
+    assert c1.status_code == 200
+    c2 = client.post(
+        "/api/v1/chat",
+        json={"query": "강남역 맛집 추천해줘", "session_id": "persist-1"},
+    )
+    assert c2.status_code == 200
+
+    # 2) DB 엔진 초기화(서버 재시작 시뮬레이션) 후에도 세션/커스텀 규칙 유지 확인
+    reset_db_engine()
+    sess_resp = client.get("/api/v1/sessions/persist-1")
+    assert sess_resp.status_code == 200
+    sess_data = sess_resp.json()
+    assert sess_data["custom_space_name"] == "행복아파트"
+    assert sess_data["custom_rules"] == ["음식물은 1층 RFID"]
+    assert len(sess_data["turns"]) == 4
+
+    # 3) 피드백 등록(빈 query 422 검증 포함) 및 목록 필터링
+    bad_fb = client.post("/api/v1/feedback", json={"query": "   ", "rating": "helpful"})
+    assert bad_fb.status_code == 422
+
+    fb_ok = client.post(
+        "/api/v1/feedback",
+        json={
+            "session_id": "persist-1",
+            "query": "음식물 어떻게 버려?",
+            "answer_summary": "1층 RFID 배출",
+            "rating": "helpful",
+            "region": "서울특별시 강남구",
+        },
+    )
+    assert fb_ok.status_code == 201
+
+    fb_bad = client.post(
+        "/api/v1/feedback",
+        json={
+            "session_id": "persist-1",
+            "query": "강남역 맛집 추천해줘",
+            "answer_summary": "확인불가",
+            "rating": "unhelpful",
+            "comment": "범위 외 안내 테스트",
+            "is_fallback": True,
+        },
+    )
+    assert fb_bad.status_code == 201
+
+    unhelpful_only = client.get("/api/v1/admin/feedback", params={"rating": "unhelpful"})
+    assert unhelpful_only.status_code == 200
+    assert unhelpful_only.json()["total"] == 1
+    assert unhelpful_only.json()["items"][0]["comment"] == "범위 외 안내 테스트"
+
+    # 4) 관리자 통계 집계 확인
+    metrics_resp = client.get("/api/v1/admin/metrics")
+    assert metrics_resp.status_code == 200
+    metrics = metrics_resp.json()
+    assert metrics["total_sessions"] == 1
+    assert metrics["total_queries"] == 2
+    assert metrics["fallback_count"] == 1
+    assert metrics["fallback_rate"] == 50.0
+    assert metrics["helpful_count"] == 1
+    assert metrics["unhelpful_count"] == 1
+    assert metrics["helpful_rate"] == 50.0
+    assert metrics["top_regions"] == [{"region": "서울특별시 강남구", "count": 2}]
+    assert len(metrics["recent_queries"]) == 2
+    assert len(metrics["recent_unhelpful"]) == 1
+    clear_all_sessions()
