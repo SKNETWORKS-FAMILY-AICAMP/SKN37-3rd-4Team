@@ -33,6 +33,7 @@ from src.schemas.frontend import (
     RegionMetaResponse,
     RegionScheduleResponse,
     SessionHistoryResponse,
+    VisionAnalyzeResponse,
 )
 from src.schemas.query import ChatRequest, ChatTurn
 from src.schemas.response import FinalAnswer
@@ -52,7 +53,7 @@ from src.services.schedule_service import (
     list_neighborhoods,
     load_schedule,
 )
-from src.services.vision_service import interpret_multimodal_query, validate_photo
+from src.services.vision_service import analyze_waste_photo, interpret_multimodal_query, validate_photo
 from src.services.session_store import (
     clear_session_custom_rules,
     delete_session_record,
@@ -333,15 +334,11 @@ async def chat_endpoint(request: ChatRequest) -> FinalAnswer:
     return await _execute_chat_request(request)
 
 
-@router.post("/chat/vision", response_model=FinalAnswer, status_code=status.HTTP_200_OK)
-async def chat_vision_endpoint(
-    query: str = Form(default=""),
-    region: str | None = Form(default=None),
-    facility: str | None = Form(default=None),
-    session_id: str | None = Form(default=None),
-    history: str | None = Form(default=None),
-    file: UploadFile | None = File(default=None),
-) -> FinalAnswer:
+async def _parse_vision_inputs(
+    query: str,
+    history: str | None,
+    file: UploadFile | None,
+) -> tuple[str, bytes | None, str | None, list[dict[str, Any]], list[ChatTurn]]:
     cleaned_query = query.strip()
     image_bytes: bytes | None = None
     media_type: str | None = None
@@ -377,6 +374,60 @@ async def chat_vision_endpoint(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="history 형식이 올바르지 않습니다.",
             ) from exc
+
+    return cleaned_query, image_bytes, media_type, parsed_history, chat_turns
+
+
+@router.post("/vision/analyze", response_model=VisionAnalyzeResponse, status_code=status.HTTP_200_OK)
+async def vision_analyze_endpoint(
+    file: UploadFile = File(...),
+    query: str = Form(default=""),
+    detail: Literal["auto", "low", "high"] = Form(default="auto"),
+) -> VisionAnalyzeResponse:
+    image_bytes = await file.read()
+    try:
+        validate_photo(image_bytes)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+
+    try:
+        analysis, image_meta = await analyze_waste_photo(
+            image=image_bytes,
+            question=query.strip(),
+            detail=detail,
+        )
+    except Exception as exc:
+        logger.exception("사진 구조화 분석 중 예외 발생 | query=%r", query.strip())
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="이미지 분석 중 내부 오류가 발생했습니다.",
+        ) from exc
+
+    return VisionAnalyzeResponse(
+        is_waste_related=analysis.is_waste_related,
+        summary=analysis.summary,
+        items=[item.model_dump() for item in analysis.items],
+        suggested_query=analysis.suggested_query,
+        clarification=analysis.clarification,
+        image_meta=image_meta,
+    )
+
+
+@router.post("/chat/vision", response_model=FinalAnswer, status_code=status.HTTP_200_OK)
+async def chat_vision_endpoint(
+    query: str = Form(default=""),
+    region: str | None = Form(default=None),
+    facility: str | None = Form(default=None),
+    session_id: str | None = Form(default=None),
+    history: str | None = Form(default=None),
+    file: UploadFile | None = File(default=None),
+) -> FinalAnswer:
+    cleaned_query, image_bytes, media_type, parsed_history, chat_turns = await _parse_vision_inputs(
+        query, history, file
+    )
 
     if image_bytes is not None or parsed_history:
         try:
@@ -415,63 +466,184 @@ async def chat_vision_endpoint(
     return await _execute_chat_request(chat_req, channel="vision")
 
 
-@router.post("/chat/stream")
-async def chat_stream_endpoint(request: ChatRequest) -> StreamingResponse:
-    started = perf_counter()
+async def _stream_workflow_events(
+    request: ChatRequest,
+    started: float,
+    channel: Literal["stream", "vision"] = "stream",
+    emit_initial_status: bool = True,
+):
     initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(request)
-
-    async def event_generator():
+    if emit_initial_status:
         yield _sse_event(
             "status",
             {"node": "start", "label": "질의를 분석하고 있습니다..."},
         )
+    try:
+        app = await get_workflow_app()
+        final_answer: FinalAnswer | None = None
+
+        if hasattr(app, "astream"):
+            async for update in app.astream(initial_state, stream_mode="updates"):
+                for node_name, upd in update.items():
+                    payload = build_stream_status_payload(node_name, upd)
+                    if isinstance(upd, dict) and upd.get("final_answer") is not None:
+                        final_answer = upd["final_answer"]
+                    yield _sse_event("status", payload)
+        else:
+            result = await app.ainvoke(initial_state)
+            final_answer = result.get("final_answer")
+
+        if final_answer is None:
+            yield _sse_event(
+                "error",
+                {"detail": "최종 답변이 생성되지 않았습니다."},
+            )
+            return
+
+        elapsed_ms = (perf_counter() - started) * 1000.0
+        _persist_turn_and_log(
+            session_id=request.session_id,
+            raw_query=request.query,
+            region=region,
+            facility=facility,
+            answer=final_answer,
+            custom_space_name=custom_space_name,
+            custom_rules=custom_rules,
+            elapsed_ms=elapsed_ms,
+            channel=channel,
+        )
+        yield _sse_event("answer", final_answer.model_dump())
+        yield _sse_event("done", {"ok": True})
+    except Exception:
+        logger.exception(
+            "스트리밍 질의 처리 중 예외 발생 | region=%r facility=%r query=%r",
+            region or "전국",
+            facility or "공통",
+            request.query,
+        )
+        yield _sse_event("error", {"detail": "질의 처리 중 내부 오류가 발생했습니다."})
+
+
+@router.post("/chat/stream")
+async def chat_stream_endpoint(request: ChatRequest) -> StreamingResponse:
+    started = perf_counter()
+    return StreamingResponse(
+        _stream_workflow_events(request, started=started, channel="stream"),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/chat/vision/stream")
+async def chat_vision_stream_endpoint(
+    query: str = Form(default=""),
+    region: str | None = Form(default=None),
+    facility: str | None = Form(default=None),
+    session_id: str | None = Form(default=None),
+    history: str | None = Form(default=None),
+    file: UploadFile | None = File(default=None),
+) -> StreamingResponse:
+    started = perf_counter()
+    cleaned_query, image_bytes, _media_type, parsed_history, chat_turns = await _parse_vision_inputs(
+        query, history, file
+    )
+
+    async def vision_event_generator():
         try:
-            app = await get_workflow_app()
-            final_answer: FinalAnswer | None = None
-
-            if hasattr(app, "astream"):
-                async for update in app.astream(initial_state, stream_mode="updates"):
-                    for node_name, upd in update.items():
-                        payload = build_stream_status_payload(node_name, upd)
-                        if isinstance(upd, dict) and upd.get("final_answer") is not None:
-                            final_answer = upd["final_answer"]
-                        yield _sse_event("status", payload)
-            else:
-                result = await app.ainvoke(initial_state)
-                final_answer = result.get("final_answer")
-
-            if final_answer is None:
+            effective_query = cleaned_query
+            if image_bytes is not None:
                 yield _sse_event(
-                    "error",
-                    {"detail": "최종 답변이 생성되지 않았습니다."},
+                    "status",
+                    {"node": "vision_analyze", "label": "사진 속 품목과 분리배출 표시를 분석하고 있습니다..."},
                 )
-                return
+                analysis, image_meta = await analyze_waste_photo(
+                    image=image_bytes,
+                    question=cleaned_query,
+                    history=parsed_history,
+                    detail="auto",
+                )
+                yield _sse_event(
+                    "vision",
+                    {
+                        "is_waste_related": analysis.is_waste_related,
+                        "summary": analysis.summary,
+                        "items": [item.model_dump() for item in analysis.items],
+                        "suggested_query": analysis.suggested_query,
+                        "image_meta": image_meta,
+                    },
+                )
+                if not analysis.is_waste_related:
+                    msg = (
+                        analysis.clarification
+                        or "사진에서 분리배출 또는 폐기물 대상을 확인하지 못했습니다. 버리려는 물건이 보이도록 다시 촬영해 주세요."
+                    )
+                    fallback = FinalAnswer(
+                        item="비폐기물 이미지",
+                        disposal_category="확인불가 (폐기물 미식별)",
+                        steps=[],
+                        warnings=[msg],
+                        citations=[],
+                        is_fallback=True,
+                    )
+                    yield _sse_event("answer", fallback.model_dump())
+                    yield _sse_event("done", {"ok": True})
+                    return
+                if analysis.clarification and not analysis.suggested_query.strip():
+                    clarify_ans = FinalAnswer(
+                        item="이미지·질의 확인",
+                        disposal_category="추가 정보 필요",
+                        steps=[analysis.clarification],
+                        warnings=[],
+                        citations=[],
+                        is_fallback=False,
+                    )
+                    yield _sse_event("answer", clarify_ans.model_dump())
+                    yield _sse_event("done", {"ok": True})
+                    return
+                effective_query = analysis.suggested_query.strip() or cleaned_query
+            elif parsed_history:
+                yield _sse_event(
+                    "status",
+                    {"node": "vision_analyze", "label": "이전 대화 맥락을 정리하고 있습니다..."},
+                )
+                interpreted_q, clarification = await interpret_multimodal_query(
+                    cleaned_query,
+                    history=parsed_history,
+                )
+                if clarification:
+                    clarify_ans = FinalAnswer(
+                        item="질의 확인",
+                        disposal_category="추가 정보 필요",
+                        steps=[clarification],
+                        warnings=[],
+                        citations=[],
+                        is_fallback=False,
+                    )
+                    yield _sse_event("answer", clarify_ans.model_dump())
+                    yield _sse_event("done", {"ok": True})
+                    return
+                effective_query = interpreted_q
 
-            elapsed_ms = (perf_counter() - started) * 1000.0
-            _persist_turn_and_log(
-                session_id=request.session_id,
-                raw_query=request.query,
+            chat_req = ChatRequest(
+                query=effective_query,
                 region=region,
                 facility=facility,
-                answer=final_answer,
-                custom_space_name=custom_space_name,
-                custom_rules=custom_rules,
-                elapsed_ms=elapsed_ms,
-                channel="stream",
+                session_id=session_id,
+                history=chat_turns,
             )
-            yield _sse_event("answer", final_answer.model_dump())
-            yield _sse_event("done", {"ok": True})
+            async for chunk in _stream_workflow_events(
+                chat_req,
+                started=started,
+                channel="vision",
+                emit_initial_status=False,
+            ):
+                yield chunk
         except Exception:
-            logger.exception(
-                "스트리밍 질의 처리 중 예외 발생 | region=%r facility=%r query=%r",
-                region or "전국",
-                facility or "공통",
-                request.query,
-            )
-            yield _sse_event("error", {"detail": "질의 처리 중 내부 오류가 발생했습니다."})
+            logger.exception("비전 스트리밍 처리 중 예외 발생 | query=%r", cleaned_query)
+            yield _sse_event("error", {"detail": "이미지 질의 처리 중 내부 오류가 발생했습니다."})
 
     return StreamingResponse(
-        event_generator(),
+        vision_event_generator(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
