@@ -813,3 +813,49 @@ def test_vision_preprocessing_analyze_and_stream_endpoints(monkeypatch: pytest.M
     assert nw_ans["is_fallback"] is True
     assert "풍경 사진" in nw_ans["warnings"][0]
     clear_all_sessions()
+
+
+@pytest.mark.asyncio
+async def test_build_parsed_query_from_vision_skips_parse_node_llm(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.graph.nodes import parse_node
+    from src.services import vision_service
+
+    analysis = vision_service.VisionAnalysisResult(
+        is_waste_related=True,
+        items=[
+            vision_service.DetectedWasteItem(
+                name="음료 페트병",
+                material_mark="PET",
+                packaging_form="용기",
+                contaminated=False,
+            )
+        ],
+        suggested_query="PET 음료 페트병 어떻게 버려?",
+        summary="PET 페트병",
+    )
+    pre_parsed = vision_service.build_parsed_query_from_vision(
+        analysis,
+        region="서울특별시 강남구",
+        query="PET 음료 페트병 어떻게 버려?",
+    )
+    assert pre_parsed.item == "음료 페트병"
+    assert pre_parsed.material == "PET"
+    assert pre_parsed.region == "서울특별시 강남구"
+    assert pre_parsed.needs_mcp is True
+
+    monkeypatch.setattr(
+        parse_node,
+        "get_async_openai_client",
+        lambda: (_ for _ in ()).throw(AssertionError("parse LLM should be skipped when pre_parsed is set")),
+    )
+    res = await parse_node.parse_query_node(
+        {
+            "user_query": "PET 음료 페트병 어떻게 버려?",
+            "user_region": "서울특별시 강남구",
+            "user_facility": "",
+            "parsed_query": pre_parsed,
+        }
+    )
+    assert res["parsed_query"].item == "음료 페트병"
+    assert "음료 페트병" in res["search_query"]
+    assert "PET" in res["search_query"]

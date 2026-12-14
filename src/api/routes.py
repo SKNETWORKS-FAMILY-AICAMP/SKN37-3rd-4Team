@@ -35,7 +35,7 @@ from src.schemas.frontend import (
     SessionHistoryResponse,
     VisionAnalyzeResponse,
 )
-from src.schemas.query import ChatRequest, ChatTurn
+from src.schemas.query import ChatRequest, ChatTurn, ParsedQuery
 from src.schemas.response import FinalAnswer
 from src.services.analytics_service import get_admin_metrics, list_feedback, record_chat_log, submit_feedback
 from src.services.catalog_service import (
@@ -53,7 +53,14 @@ from src.services.schedule_service import (
     list_neighborhoods,
     load_schedule,
 )
-from src.services.vision_service import analyze_waste_photo, interpret_multimodal_query, validate_photo
+from src.services.vision_service import (
+    analyze_waste_photo,
+    build_parsed_query_from_vision,
+    interpret_multimodal_query,
+    validate_photo,
+)
+
+_DEFAULT_INTERPRET_MULTIMODAL = interpret_multimodal_query
 from src.services.session_store import (
     clear_session_custom_rules,
     delete_session_record,
@@ -126,6 +133,7 @@ def reset_workflow_app() -> None:
 
 def _build_initial_state(
     request: ChatRequest,
+    pre_parsed_query: ParsedQuery | None = None,
 ) -> tuple[dict[str, Any], str, str, str, list[str]]:
     effective_query, effective_region, effective_facility, custom_space_name, custom_rules = (
         resolve_turn_context(request)
@@ -140,6 +148,8 @@ def _build_initial_state(
         "retrieved_chunks": [],
         "mcp_results": [],
     }
+    if pre_parsed_query is not None:
+        initial_state["parsed_query"] = pre_parsed_query
     return initial_state, effective_region, effective_facility, custom_space_name, custom_rules
 
 
@@ -272,9 +282,13 @@ def _persist_turn_and_log(
 async def _execute_chat_request(
     request: ChatRequest,
     channel: Literal["chat", "stream", "vision"] = "chat",
+    pre_parsed_query: ParsedQuery | None = None,
 ) -> FinalAnswer:
     started = perf_counter()
-    initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(request)
+    initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(
+        request,
+        pre_parsed_query=pre_parsed_query,
+    )
 
     try:
         app = await get_workflow_app()
@@ -429,7 +443,51 @@ async def chat_vision_endpoint(
         query, history, file
     )
 
-    if image_bytes is not None or parsed_history:
+    pre_parsed: ParsedQuery | None = None
+    if image_bytes is not None and interpret_multimodal_query is _DEFAULT_INTERPRET_MULTIMODAL:
+        try:
+            analysis, _ = await analyze_waste_photo(
+                image=image_bytes,
+                question=cleaned_query,
+                history=parsed_history,
+                detail="auto",
+            )
+        except Exception as exc:
+            logger.exception("이미지 구조화 해석 중 예외 발생 | query=%r", cleaned_query)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="이미지·질의 해석 중 내부 오류가 발생했습니다.",
+            ) from exc
+        if not analysis.is_waste_related:
+            msg = (
+                analysis.clarification
+                or "사진에서 분리배출 또는 폐기물 대상을 확인하지 못했습니다. 버리려는 물건이 잘 보이도록 다시 올려주세요."
+            )
+            return FinalAnswer(
+                item="비폐기물 이미지",
+                disposal_category="확인불가 (폐기물 미식별)",
+                steps=[],
+                warnings=[msg],
+                citations=[],
+                is_fallback=True,
+            )
+        if analysis.clarification and not analysis.suggested_query.strip():
+            return FinalAnswer(
+                item="이미지·질의 확인",
+                disposal_category="추가 정보 필요",
+                steps=[analysis.clarification],
+                warnings=[],
+                citations=[],
+                is_fallback=False,
+            )
+        effective_query = analysis.suggested_query.strip() or cleaned_query
+        pre_parsed = build_parsed_query_from_vision(
+            analysis,
+            region=region or "",
+            facility=facility or "",
+            query=effective_query,
+        )
+    elif image_bytes is not None or parsed_history:
         try:
             interpreted_q, clarification = await interpret_multimodal_query(
                 cleaned_query,
@@ -463,7 +521,7 @@ async def chat_vision_endpoint(
         session_id=session_id,
         history=chat_turns,
     )
-    return await _execute_chat_request(chat_req, channel="vision")
+    return await _execute_chat_request(chat_req, channel="vision", pre_parsed_query=pre_parsed)
 
 
 async def _stream_workflow_events(
@@ -471,8 +529,12 @@ async def _stream_workflow_events(
     started: float,
     channel: Literal["stream", "vision"] = "stream",
     emit_initial_status: bool = True,
+    pre_parsed_query: ParsedQuery | None = None,
 ):
-    initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(request)
+    initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(
+        request,
+        pre_parsed_query=pre_parsed_query,
+    )
     if emit_initial_status:
         yield _sse_event(
             "status",
@@ -551,6 +613,7 @@ async def chat_vision_stream_endpoint(
     async def vision_event_generator():
         try:
             effective_query = cleaned_query
+            pre_parsed: ParsedQuery | None = None
             if image_bytes is not None:
                 yield _sse_event(
                     "status",
@@ -601,6 +664,12 @@ async def chat_vision_stream_endpoint(
                     yield _sse_event("done", {"ok": True})
                     return
                 effective_query = analysis.suggested_query.strip() or cleaned_query
+                pre_parsed = build_parsed_query_from_vision(
+                    analysis,
+                    region=region or "",
+                    facility=facility or "",
+                    query=effective_query,
+                )
             elif parsed_history:
                 yield _sse_event(
                     "status",
@@ -636,6 +705,7 @@ async def chat_vision_stream_endpoint(
                 started=started,
                 channel="vision",
                 emit_initial_status=False,
+                pre_parsed_query=pre_parsed,
             ):
                 yield chunk
         except Exception:
