@@ -234,3 +234,13 @@ def test_ui_chatbot_and_nearby_tab(monkeypatch) -> None:
     ).run()
     assert not app_test.exception
     assert any("역삼2동 주민센터 수거함" in m.value for m in app_test.markdown)
+
+    import nearby
+
+    entries = [
+        {"name": "A수거함", "lat": 37.5, "lng": 127.0},
+        {"name": "B수거함", "lat": 37.51, "lng": 127.01},
+    ]
+    assert nearby._extract_selected_point({"indices": {"collection_points": [1]}}, entries)["name"] == "B수거함"
+    assert nearby._extract_selected_point({"objects": {"collection_points": [{"row_idx": 0}]}}, entries)["name"] == "A수거함"
+    assert nearby._extract_selected_point(None, entries) is None
