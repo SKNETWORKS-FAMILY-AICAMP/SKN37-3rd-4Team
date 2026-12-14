@@ -194,7 +194,9 @@ async def parse_query_node(state: AgentState) -> dict:
         }
 
     use_fast_parse = bool(getattr(settings, "use_fast_parse", True))
-    parsed: ParsedQuery | None = _quick_heuristic_parse(state) if use_fast_parse else None
+    parsed: ParsedQuery | None = state.get("parsed_query") or (
+        _quick_heuristic_parse(state) if use_fast_parse else None
+    )
 
     if parsed is None:
         client = get_async_openai_client()

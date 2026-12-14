@@ -10,6 +10,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
 from configs.settings import settings
+from src.schemas.query import ParsedQuery
 from src.utils.llm_factory import build_parse_kwargs, get_async_openai_client
 from src.utils.usage import record_usage
 
@@ -244,6 +245,53 @@ async def analyze_waste_photo(
     if parsed.is_waste_related and not parsed.clarification and not parsed.suggested_query.strip():
         parsed.suggested_query = _build_suggested_query_from_items(parsed.items, question)
     return parsed, image_meta
+
+
+def build_parsed_query_from_vision(
+    analysis: VisionAnalysisResult,
+    region: str = "",
+    facility: str = "",
+    query: str = "",
+) -> ParsedQuery:
+    """Vision 구조화 판독 결과를 LangGraph ParsedQuery로 변환해 중복 parse LLM 호출을 생략합니다."""
+    item_names = [item.name.strip() for item in analysis.items if item.name.strip()]
+    item_text = ", ".join(item_names) if item_names else (analysis.suggested_query or query or "").strip()
+
+    materials = [
+        item.material_mark.strip()
+        for item in analysis.items
+        if item.material_mark and item.material_mark.strip()
+    ]
+    conditions: list[str] = []
+    if any(item.contaminated for item in analysis.items):
+        conditions.append("오염됨")
+    for item in analysis.items:
+        for extra in (item.bulky_spec, item.packaging_form):
+            if extra and extra.strip() and extra.strip() not in conditions:
+                conditions.append(extra.strip())
+
+    keywords: list[str] = []
+    for raw in [
+        *item_names,
+        *materials,
+        *(conditions),
+        analysis.suggested_query,
+    ]:
+        cleaned = str(raw or "").strip()
+        if cleaned and cleaned not in keywords:
+            keywords.append(cleaned)
+
+    clean_region = (region or "").strip() or "전국"
+    clean_facility = (facility or "").strip() or "공통"
+    return ParsedQuery(
+        item=item_text or "분리배출 품목",
+        material=materials[0] if materials else "",
+        condition=", ".join(conditions),
+        search_keywords=keywords[:8],
+        region=clean_region,
+        facility=clean_facility,
+        needs_mcp=(clean_region != "전국" or clean_facility != "공통"),
+    )
 
 
 async def interpret_multimodal_query(

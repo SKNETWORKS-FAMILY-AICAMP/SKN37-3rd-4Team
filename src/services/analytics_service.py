@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from src.schemas.response import FinalAnswer
 from src.services.database import chat_logs_table, feedback_table, get_engine, sessions_table
@@ -44,6 +45,7 @@ def record_chat_log(
                 citation_count=len(answer.citations or []),
                 elapsed_ms=round(max(float(elapsed_ms), 0.0), 2),
                 channel=channel,
+                answer_json=answer.model_dump_json(),
                 created_at=now,
             )
         )
@@ -229,3 +231,93 @@ def get_admin_metrics(recent_limit: int = 20) -> dict[str, Any]:
             for row in unhelpful_rows
         ],
     }
+
+
+def _row_to_history_item(row) -> dict[str, Any]:
+    raw_answer = getattr(row, "answer_json", None)
+    parsed_answer: dict[str, Any] | None = None
+    if raw_answer:
+        try:
+            parsed_answer = json.loads(raw_answer)
+        except Exception:
+            parsed_answer = None
+    return {
+        "id": row.id,
+        "session_id": row.session_id,
+        "query": row.query,
+        "region": row.region,
+        "facility": row.facility,
+        "item": row.item,
+        "disposal_category": row.disposal_category,
+        "is_fallback": bool(row.is_fallback),
+        "citation_count": int(row.citation_count),
+        "elapsed_ms": float(row.elapsed_ms),
+        "channel": row.channel,
+        "answer": parsed_answer,
+        "created_at": _iso_or_str(row.created_at),
+    }
+
+
+def list_chat_history(
+    *,
+    session_id: str | None = None,
+    query: str = "",
+    region: str | None = None,
+    channel: Literal["chat", "stream", "vision"] | None = None,
+    limit: int = 30,
+    offset: int = 0,
+) -> dict[str, Any]:
+    engine = get_engine()
+    clean_sid = (session_id or "").strip()
+    clean_region = (region or "").strip()
+    clean_q = query.strip().casefold()
+
+    with engine.connect() as conn:
+        stmt = select(chat_logs_table).order_by(
+            chat_logs_table.c.created_at.desc(), chat_logs_table.c.id.desc()
+        )
+        if clean_sid:
+            stmt = stmt.where(chat_logs_table.c.session_id == clean_sid)
+        if clean_region:
+            stmt = stmt.where(chat_logs_table.c.region == clean_region)
+        if channel is not None:
+            stmt = stmt.where(chat_logs_table.c.channel == channel)
+        rows = conn.execute(stmt).all()
+
+    items = [_row_to_history_item(row) for row in rows]
+    if clean_q:
+        items = [
+            entry
+            for entry in items
+            if clean_q
+            in " ".join(
+                [
+                    entry["query"],
+                    entry["item"],
+                    entry["disposal_category"],
+                    entry["region"] or "",
+                ]
+            ).casefold()
+        ]
+    total = len(items)
+    return {"total": total, "items": items[offset : offset + limit]}
+
+
+def get_chat_history_item(log_id: int) -> dict[str, Any] | None:
+    engine = get_engine()
+    with engine.connect() as conn:
+        row = conn.execute(
+            select(chat_logs_table).where(chat_logs_table.c.id == log_id)
+        ).first()
+        if row is None:
+            return None
+        return _row_to_history_item(row)
+
+
+def delete_chat_history_item(log_id: int) -> bool:
+    engine = get_engine()
+    with engine.begin() as conn:
+        result = conn.execute(
+            delete(chat_logs_table).where(chat_logs_table.c.id == log_id)
+        )
+        return (result.rowcount or 0) > 0

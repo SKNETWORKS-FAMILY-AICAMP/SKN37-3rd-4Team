@@ -18,6 +18,8 @@ from src.services.schedule_service import (
 from src.services.vision_service import (
     FORMATS,
     MAX_IMAGE_MB,
+    analyze_waste_photo,
+    build_parsed_query_from_vision,
     interpret_multimodal_query,
     validate_photo,
 )
@@ -273,13 +275,40 @@ async def _request(
     if not with_context and not looks_obviously_ood(question):
         require_populated_collection()
 
+    pre_parsed = None
     async with request_openai_client() as client:
-        if with_context:
-            _emit_status(on_status, "이미지와 대화 맥락을 정리하고 있습니다...")
+        if image is not None:
+            _emit_status(on_status, "사진 속 품목과 분리배출 표시를 분석하고 있습니다...")
+            analysis, _ = await analyze_waste_photo(
+                image=image,
+                question=question,
+                history=history,
+                detail="auto",
+                client=client,
+            )
+            if not analysis.is_waste_related:
+                msg = (
+                    analysis.clarification
+                    or "사진에서 분리배출 또는 폐기물 대상을 확인하지 못했습니다. 버리려는 물건이 보이도록 다시 촬영해 주세요."
+                )
+                return _response(msg, status="unavailable")
+            if analysis.clarification and not analysis.suggested_query.strip():
+                return _clarify(analysis.clarification)
+            question = analysis.suggested_query.strip() or question
+            if local := _local_response(question, region):
+                return local
+            require_populated_collection()
+            pre_parsed = build_parsed_query_from_vision(
+                analysis,
+                region=" ".join(region.get(k, "") for k in ("province", "district")).strip()
+                if region.get("district")
+                else "",
+                query=question,
+            )
+        elif with_context:
+            _emit_status(on_status, "대화 맥락을 정리하고 있습니다...")
             interpreted_q, clarification = await interpret_multimodal_query(
                 question,
-                image=image,
-                media_type=media_type,
                 history=history,
                 client=client,
             )
@@ -300,6 +329,10 @@ async def _request(
             "user_query": question, "user_region": region_text, "user_facility": "",
             "restrict_retrieval_region": True, "retry_count": 0, "retrieved_chunks": [], "mcp_results": [],
         }
+        if pre_parsed is not None:
+            pre_parsed.region = region_text or "전국"
+            pre_parsed.needs_mcp = bool(region_text)
+            initial_state["parsed_query"] = pre_parsed
 
         _emit_status(on_status, "질의를 분석하고 있습니다...")
         wf = _workflow()

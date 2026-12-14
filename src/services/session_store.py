@@ -32,15 +32,30 @@ _CLARIFY_CATEGORIES = ("추가 정보 필요", "조건 확인 필요")
 @dataclass
 class SessionRecord:
     session_id: str
+    title: str | None = None
     region: str | None = None
     facility: str | None = None
     custom_space_name: str | None = None
     custom_rules: list[str] = field(default_factory=list)
     turns: list[ChatTurn] = field(default_factory=list)
+    updated_at: str | None = None
 
 
 def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _iso_or_str(dt: object) -> str | None:
+    if dt is None:
+        return None
+    return dt.isoformat() if hasattr(dt, "isoformat") else str(dt)
+
+
+def _default_session_title(query: str) -> str:
+    cleaned = " ".join((query or "").strip().split())
+    if len(cleaned) <= 40:
+        return cleaned
+    return f"{cleaned[:37]}..."
 
 
 def _row_to_record(row) -> SessionRecord:
@@ -48,11 +63,13 @@ def _row_to_record(row) -> SessionRecord:
     raw_turns = json.loads(row.turns_json or "[]")
     return SessionRecord(
         session_id=row.session_id,
+        title=getattr(row, "title", None),
         region=row.region,
         facility=row.facility,
         custom_space_name=row.custom_space_name,
         custom_rules=[str(r) for r in raw_rules],
         turns=[ChatTurn.model_validate(item) for item in raw_turns],
+        updated_at=_iso_or_str(getattr(row, "updated_at", None)),
     )
 
 
@@ -64,6 +81,7 @@ def _save_record(record: SessionRecord) -> None:
         ensure_ascii=False,
     )
     now = _now_utc()
+    record.updated_at = now.isoformat()
     with engine.begin() as conn:
         existing = conn.execute(
             select(sessions_table.c.session_id).where(
@@ -89,6 +107,7 @@ def _save_record(record: SessionRecord) -> None:
             conn.execute(
                 sessions_table.insert().values(
                     session_id=record.session_id,
+                    title=record.title,
                     region=record.region,
                     facility=record.facility,
                     custom_space_name=record.custom_space_name,
@@ -102,6 +121,7 @@ def _save_record(record: SessionRecord) -> None:
                 sessions_table.update()
                 .where(sessions_table.c.session_id == record.session_id)
                 .values(
+                    title=record.title,
                     region=record.region,
                     facility=record.facility,
                     custom_space_name=record.custom_space_name,
@@ -145,6 +165,69 @@ def delete_session_record(session_id: str) -> bool:
             delete(sessions_table).where(sessions_table.c.session_id == sid)
         )
         return (result.rowcount or 0) > 0
+
+
+def list_sessions(
+    *,
+    query: str = "",
+    region: str | None = None,
+    limit: int = 30,
+    offset: int = 0,
+) -> dict[str, object]:
+    engine = get_engine()
+    clean_region = (region or "").strip()
+    clean_q = query.strip().casefold()
+
+    with engine.connect() as conn:
+        stmt = select(sessions_table).order_by(sessions_table.c.updated_at.desc())
+        if clean_region:
+            stmt = stmt.where(sessions_table.c.region == clean_region)
+        rows = conn.execute(stmt).all()
+
+    matched_items: list[dict[str, object]] = []
+    for row in rows:
+        record = _row_to_record(row)
+        first_user = next((t.content for t in record.turns if t.role == "user"), "")
+        title = record.title or (_default_session_title(first_user) if first_user else record.session_id)
+        last_msg = record.turns[-1].content if record.turns else ""
+        if clean_q:
+            haystack = " ".join(
+                [
+                    record.session_id,
+                    title,
+                    record.region or "",
+                    record.custom_space_name or "",
+                    " ".join(t.content for t in record.turns),
+                ]
+            ).casefold()
+            if clean_q not in haystack:
+                continue
+        matched_items.append(
+            {
+                "session_id": record.session_id,
+                "title": title,
+                "region": record.region,
+                "facility": record.facility,
+                "custom_space_name": record.custom_space_name,
+                "turn_count": len(record.turns),
+                "last_message_preview": last_msg[:120],
+                "updated_at": record.updated_at or "",
+            }
+        )
+
+    total = len(matched_items)
+    sliced = matched_items[offset : offset + limit]
+    return {"total": total, "items": sliced}
+
+
+def update_session_title(session_id: str, title: str | None) -> SessionRecord | None:
+    record = get_session_record(session_id)
+    if record is None:
+        return None
+    cleaned = " ".join((title or "").strip().split())[:200]
+    record.title = cleaned or None
+    _save_record(record)
+    return record
 
 
 def clear_all_sessions() -> None:
@@ -292,6 +375,9 @@ def record_session_turn(
         record.custom_space_name = custom_space_name
     if custom_rules:
         record.custom_rules = list(custom_rules)
+
+    if not record.title and raw_query.strip():
+        record.title = _default_session_title(raw_query)
 
     summary_text = (
         " ".join(answer.steps[:2]) if answer.steps else " ".join(answer.warnings[:1])
