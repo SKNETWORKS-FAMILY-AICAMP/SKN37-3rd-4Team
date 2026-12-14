@@ -94,7 +94,7 @@ def _render_interactive_map(
             "address": entry.get("address") or "주소 정보 없음",
             "note": entry.get("note") or "",
             "color": _CATEGORY_COLORS.get(entry["category"], _DEFAULT_PIN_COLOR),
-            "radius": 10,
+            "radius": 3.5,
         }
         for idx, entry in enumerate(coord_entries)
     ]
@@ -110,12 +110,12 @@ def _render_interactive_map(
         get_position=["lon", "lat"],
         get_fill_color="color",
         get_line_color=[255, 255, 255],
-        line_width_min_pixels=2,
+        line_width_min_pixels=1,
         stroked=True,
         radius_units="pixels",
         get_radius="radius",
-        radius_min_pixels=7,
-        radius_max_pixels=18,
+        radius_min_pixels=3,
+        radius_max_pixels=6,
         pickable=True,
         auto_highlight=True,
     )
