@@ -1,10 +1,24 @@
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/recycle_api_client.dart';
 import '../easter_eggs/easter_egg.dart';
+
+enum PhotoSourceOption { camera, gallery, file }
+
+class PickedPhotoData {
+  const PickedPhotoData({required this.bytes, required this.name});
+
+  final Uint8List bytes;
+  final String name;
+}
+
+typedef PhotoPickerHandler = Future<PickedPhotoData?> Function(
+  PhotoSourceOption source,
+);
 
 const Map<String, String> chatLanguageLabels = {
   'auto': '🌐 자동 (Auto)',
@@ -44,12 +58,14 @@ class ChatSection extends StatefulWidget {
     required this.region,
     required this.onSirenTriggered,
     required this.onMeasuredTurn,
+    this.photoPicker,
   });
 
   final RecycleApiClient apiClient;
   final RegionSelection region;
   final VoidCallback onSirenTriggered;
   final void Function(double elapsedSeconds, bool isFallback) onMeasuredTurn;
+  final PhotoPickerHandler? photoPicker;
 
   @override
   State<ChatSection> createState() => _ChatSectionState();
@@ -104,15 +120,87 @@ class _ChatSectionState extends State<ChatSection> {
     });
   }
 
+  Future<PickedPhotoData?> _defaultPickPhotoBySource(
+    PhotoSourceOption source,
+  ) async {
+    if (source == PhotoSourceOption.file) {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'],
+      );
+      if (files.isEmpty) return null;
+      final file = files.first;
+      final bytes = await file.readAsBytes();
+      return PickedPhotoData(
+        bytes: bytes,
+        name: file.name.isNotEmpty ? file.name : 'upload.jpg',
+      );
+    }
+
+    final picked = await _picker.pickImage(
+      source: source == PhotoSourceOption.camera
+          ? ImageSource.camera
+          : ImageSource.gallery,
+      maxWidth: 1600,
+      imageQuality: 85,
+    );
+    if (picked == null) return null;
+    return PickedPhotoData(
+      bytes: await picked.readAsBytes(),
+      name: picked.name.isNotEmpty ? picked.name : 'upload.jpg',
+    );
+  }
+
   Future<void> _pickPhoto() async {
+    final chosenSource = await showModalBottomSheet<PhotoSourceOption>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Text(
+                  '📸 사진 첨부 방식 선택',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('카메라로 바로 찍기'),
+                subtitle: const Text('지금 촬영해서 바로 분리배출 질문하기'),
+                onTap: () => Navigator.of(ctx).pop(PhotoSourceOption.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('갤러리에서 선택'),
+                subtitle: const Text('사진 앨범에서 이미지 고르기'),
+                onTap: () => Navigator.of(ctx).pop(PhotoSourceOption.gallery),
+              ),
+              ListTile(
+                leading: const Icon(Icons.folder_open_outlined),
+                title: const Text('내 파일에서 선택'),
+                subtitle: const Text('다운로드·문서 폴더의 이미지 파일 불러오기'),
+                onTap: () => Navigator.of(ctx).pop(PhotoSourceOption.file),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (chosenSource == null) return;
+
     try {
-      final picked = await _picker.pickImage(source: ImageSource.gallery, maxWidth: 1600);
-      if (picked == null) return;
-      final bytes = await picked.readAsBytes();
-      if (!mounted) return;
+      final handler = widget.photoPicker ?? _defaultPickPhotoBySource;
+      final data = await handler(chosenSource);
+      if (data == null || !mounted) return;
       setState(() {
-        _pendingImageBytes = bytes;
-        _pendingImageName = picked.name;
+        _pendingImageBytes = data.bytes;
+        _pendingImageName = data.name;
       });
     } catch (e) {
       if (!mounted) return;

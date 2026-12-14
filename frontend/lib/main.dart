@@ -18,10 +18,12 @@ class RecycleAllApp extends StatelessWidget {
     super.key,
     RecycleApiClient? apiClient,
     this.locationFetcher,
+    this.photoPicker,
   }) : apiClient = apiClient ?? RecycleApiClient();
 
   final RecycleApiClient apiClient;
   final GpsLocationFetcher? locationFetcher;
+  final PhotoPickerHandler? photoPicker;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +40,7 @@ class RecycleAllApp extends StatelessWidget {
       home: MainShellPage(
         apiClient: apiClient,
         locationFetcher: locationFetcher,
+        photoPicker: photoPicker,
       ),
     );
   }
@@ -48,10 +51,12 @@ class MainShellPage extends StatefulWidget {
     super.key,
     required this.apiClient,
     this.locationFetcher,
+    this.photoPicker,
   });
 
   final RecycleApiClient apiClient;
   final GpsLocationFetcher? locationFetcher;
+  final PhotoPickerHandler? photoPicker;
 
   @override
   State<MainShellPage> createState() => _MainShellPageState();
@@ -199,6 +204,7 @@ class _MainShellPageState extends State<MainShellPage> {
                           child: ChatSection(
                             apiClient: widget.apiClient,
                             region: _region,
+                            photoPicker: widget.photoPicker,
                             onSirenTriggered: () => setState(() => _sirenActive = true),
                             onMeasuredTurn: (sec, fallback) {
                               setState(() {
