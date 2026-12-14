@@ -672,3 +672,144 @@ def test_db_persistence_feedback_and_admin_metrics(monkeypatch: pytest.MonkeyPat
     assert len(metrics["recent_queries"]) == 2
     assert len(metrics["recent_unhelpful"]) == 1
     clear_all_sessions()
+
+
+def test_vision_preprocessing_analyze_and_stream_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    from src.services import vision_service
+
+    # 1) 고해상도 이미지(2400x1600) 리사이즈 + JPEG 최적화 검증
+    large_buf = BytesIO()
+    Image.new("RGB", (2400, 1600), color=(20, 120, 60)).save(large_buf, format="JPEG")
+    processed_bytes, mime, meta = vision_service.prepare_photo_for_vision(large_buf.getvalue())
+    assert mime == "image/jpeg"
+    assert meta["resized"] is True
+    assert max(meta["width"], meta["height"]) == 1280
+    assert meta["processed_bytes"] > 0
+
+    # 2) _build_suggested_query_from_items 복합·비용 질의 조합 확인
+    synthesized = vision_service._build_suggested_query_from_items(
+        [
+            vision_service.DetectedWasteItem(name="테이크아웃 컵", material_mark="PP", packaging_form="용기"),
+            vision_service.DetectedWasteItem(name="빨대", contaminated=True),
+        ],
+        "이거 어떻게 버려?",
+    )
+    assert "테이크아웃 컵(PP 용기)" in synthesized and "빨대(오염됨)" in synthesized
+
+    # 3) POST /api/v1/vision/analyze 구조화 응답 & 422 검증
+    bad_analyze = client.post(
+        "/api/v1/vision/analyze",
+        files={"file": ("bad.png", b"invalid-bytes", "image/png")},
+    )
+    assert bad_analyze.status_code == 422
+
+    async def fake_analyze(image, question="", history=None, detail="auto", client=None):
+        assert detail == "auto"
+        return (
+            vision_service.VisionAnalysisResult(
+                is_waste_related=True,
+                items=[
+                    vision_service.DetectedWasteItem(
+                        name="투명 페트병",
+                        material_mark="무색페트",
+                        packaging_form="용기",
+                        contaminated=False,
+                    )
+                ],
+                suggested_query="무색페트 투명 페트병 어떻게 버려?",
+                clarification=None,
+                summary="라벨이 붙은 투명 페트병입니다.",
+            ),
+            {"original_width": 2400, "original_height": 1600, "width": 1280, "height": 853, "resized": True},
+        )
+
+    monkeypatch.setattr(routes_module, "analyze_waste_photo", fake_analyze)
+    analyze_resp = client.post(
+        "/api/v1/vision/analyze",
+        data={"query": "이거 분리배출 방법"},
+        files={"file": ("bottle.jpg", large_buf.getvalue(), "image/jpeg")},
+    )
+    assert analyze_resp.status_code == 200
+    a_data = analyze_resp.json()
+    assert a_data["is_waste_related"] is True
+    assert a_data["items"][0]["material_mark"] == "무색페트"
+    assert a_data["suggested_query"] == "무색페트 투명 페트병 어떻게 버려?"
+    assert a_data["image_meta"]["resized"] is True
+
+    # 4) POST /api/v1/chat/vision/stream SSE 이벤트 검증
+    class _VisionStreamWorkflow:
+        async def astream(self, state, stream_mode="updates"):
+            assert state["user_query"] == "무색페트 투명 페트병 어떻게 버려?"
+            yield {"retrieve_docs": {"retrieved_chunks": []}}
+            yield {
+                "generate_answer": {
+                    "final_answer": FinalAnswer(
+                        item="투명 페트병",
+                        disposal_category="재활용품(무색페트)",
+                        steps=["내용물을 비우고 라벨을 떼어 전용함에 배출합니다."],
+                        citations=[Citation(doc_id="DICT_0123", title="페트병", source_type="external_recycling_dict")],
+                        is_fallback=False,
+                    )
+                }
+            }
+
+    async def fake_wf():
+        return _VisionStreamWorkflow()
+
+    monkeypatch.setattr(routes_module, "get_workflow_app", fake_wf)
+    stream_resp = client.post(
+        "/api/v1/chat/vision/stream",
+        data={"query": "", "region": "서울특별시 강남구", "session_id": "vis-stream-1"},
+        files={"file": ("bottle.jpg", large_buf.getvalue(), "image/jpeg")},
+    )
+    assert stream_resp.status_code == 200
+    events: list[tuple[str, dict]] = []
+    cur_ev = ""
+    for line in stream_resp.text.splitlines():
+        if line.startswith("event: "):
+            cur_ev = line.removeprefix("event: ").strip()
+        elif line.startswith("data: "):
+            events.append((cur_ev, json.loads(line.removeprefix("data: "))))
+    ev_types = [ev for ev, _ in events]
+    assert "vision" in ev_types and "answer" in ev_types and "done" in ev_types
+    vision_ev = next(p for ev, p in events if ev == "vision")
+    assert vision_ev["items"][0]["name"] == "투명 페트병"
+    answer_ev = next(p for ev, p in events if ev == "answer")
+    assert answer_ev["item"] == "투명 페트병"
+
+    # 5) 비폐기물 사진 차단 SSE 검증
+    async def fake_non_waste(*args, **kwargs):
+        return (
+            vision_service.VisionAnalysisResult(
+                is_waste_related=False,
+                items=[],
+                suggested_query="",
+                clarification="풍경 사진으로 보입니다. 버리려는 물건을 찍어 주세요.",
+                summary="풍경 사진",
+            ),
+            {"width": 100, "height": 100, "resized": False},
+        )
+
+    monkeypatch.setattr(routes_module, "analyze_waste_photo", fake_non_waste)
+    non_waste_resp = client.post(
+        "/api/v1/chat/vision/stream",
+        data={"query": ""},
+        files={"file": ("scenery.jpg", large_buf.getvalue(), "image/jpeg")},
+    )
+    assert non_waste_resp.status_code == 200
+    nw_events = []
+    cur_ev = ""
+    for line in non_waste_resp.text.splitlines():
+        if line.startswith("event: "):
+            cur_ev = line.removeprefix("event: ").strip()
+        elif line.startswith("data: "):
+            nw_events.append((cur_ev, json.loads(line.removeprefix("data: "))))
+    nw_ans = next(p for ev, p in nw_events if ev == "answer")
+    assert nw_ans["is_fallback"] is True
+    assert "풍경 사진" in nw_ans["warnings"][0]
+    clear_all_sessions()

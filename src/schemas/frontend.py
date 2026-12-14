@@ -286,3 +286,20 @@ class AdminMetricsResponse(BaseModel):
     top_regions: list[dict[str, Any]] = Field(default_factory=list)
     recent_queries: list[dict[str, Any]] = Field(default_factory=list)
     recent_unhelpful: list[FeedbackDetailEntry] = Field(default_factory=list)
+
+
+class VisionDetectedItemResponse(BaseModel):
+    name: str
+    material_mark: str | None = None
+    packaging_form: str | None = None
+    contaminated: bool = False
+    bulky_spec: str | None = None
+
+
+class VisionAnalyzeResponse(BaseModel):
+    is_waste_related: bool = True
+    summary: str = ""
+    items: list[VisionDetectedItemResponse] = Field(default_factory=list)
+    suggested_query: str = ""
+    clarification: str | None = None
+    image_meta: dict[str, Any] = Field(default_factory=dict)
