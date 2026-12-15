@@ -12,6 +12,7 @@ class HistoryAndRulesSheet extends StatefulWidget {
     required this.hasMessages,
     required this.onLoadSession,
     required this.onDeletedSession,
+    this.onRulesUpdated,
   });
 
   final RecycleApiClient apiClient;
@@ -19,6 +20,7 @@ class HistoryAndRulesSheet extends StatefulWidget {
   final bool hasMessages;
   final void Function(String sessionId, List<UiChatMessage> messages) onLoadSession;
   final void Function(String sessionId) onDeletedSession;
+  final VoidCallback? onRulesUpdated;
 
   @override
   State<HistoryAndRulesSheet> createState() => _HistoryAndRulesSheetState();
@@ -131,6 +133,7 @@ class _HistoryAndRulesSheetState extends State<HistoryAndRulesSheet> {
                       await widget.apiClient.clearCustomRules(widget.currentSessionId);
                       _spaceNameController.clear();
                       _rulesController.clear();
+                      widget.onRulesUpdated?.call();
                     },
                     child: const Text('초기화'),
                   ),
@@ -144,6 +147,7 @@ class _HistoryAndRulesSheetState extends State<HistoryAndRulesSheet> {
                           rawText: _rulesController.text,
                           spaceName: _spaceNameController.text,
                         );
+                        widget.onRulesUpdated?.call();
                         if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('커스텀 규칙이 저장되었습니다.')),

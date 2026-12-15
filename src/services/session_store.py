@@ -32,6 +32,7 @@ _CLARIFY_CATEGORIES = ("추가 정보 필요", "조건 확인 필요")
 @dataclass
 class SessionRecord:
     session_id: str
+    user_id: int | None = None
     title: str | None = None
     region: str | None = None
     facility: str | None = None
@@ -63,6 +64,7 @@ def _row_to_record(row) -> SessionRecord:
     raw_turns = json.loads(row.turns_json or "[]")
     return SessionRecord(
         session_id=row.session_id,
+        user_id=getattr(row, "user_id", None),
         title=getattr(row, "title", None),
         region=row.region,
         facility=row.facility,
@@ -107,6 +109,7 @@ def _save_record(record: SessionRecord) -> None:
             conn.execute(
                 sessions_table.insert().values(
                     session_id=record.session_id,
+                    user_id=record.user_id,
                     title=record.title,
                     region=record.region,
                     facility=record.facility,
@@ -121,6 +124,7 @@ def _save_record(record: SessionRecord) -> None:
                 sessions_table.update()
                 .where(sessions_table.c.session_id == record.session_id)
                 .values(
+                    user_id=record.user_id,
                     title=record.title,
                     region=record.region,
                     facility=record.facility,
@@ -171,6 +175,7 @@ def list_sessions(
     *,
     query: str = "",
     region: str | None = None,
+    user_id: int | None = None,
     limit: int = 30,
     offset: int = 0,
 ) -> dict[str, object]:
@@ -180,6 +185,8 @@ def list_sessions(
 
     with engine.connect() as conn:
         stmt = select(sessions_table).order_by(sessions_table.c.updated_at.desc())
+        if user_id is not None:
+            stmt = stmt.where(sessions_table.c.user_id == user_id)
         if clean_region:
             stmt = stmt.where(sessions_table.c.region == clean_region)
         rows = conn.execute(stmt).all()
@@ -295,8 +302,11 @@ def set_session_custom_rules(
     session_id: str,
     rules: list[str],
     space_name: str | None = None,
+    user_id: int | None = None,
 ) -> SessionRecord:
     record = _get_or_create_record(session_id.strip())
+    if user_id is not None and record.user_id is None:
+        record.user_id = user_id
     record.custom_rules = list(rules)
     record.custom_space_name = (space_name or "").strip() or None
     _save_record(record)
@@ -362,11 +372,14 @@ def record_session_turn(
     answer: FinalAnswer,
     custom_space_name: str | None = None,
     custom_rules: list[str] | None = None,
+    user_id: int | None = None,
 ) -> None:
     sid = (session_id or "").strip()
     if not sid:
         return
     record = _get_or_create_record(sid)
+    if user_id is not None and record.user_id is None:
+        record.user_id = user_id
     if region:
         record.region = None if region == "전국" else region
     if facility:

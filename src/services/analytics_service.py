@@ -27,6 +27,7 @@ def record_chat_log(
     answer: FinalAnswer,
     elapsed_ms: float,
     channel: Literal["chat", "stream", "vision"] = "chat",
+    user_id: int | None = None,
 ) -> int:
     engine = get_engine()
     now = datetime.now(timezone.utc)
@@ -36,6 +37,7 @@ def record_chat_log(
         result = conn.execute(
             chat_logs_table.insert().values(
                 session_id=(session_id or "").strip() or None,
+                user_id=user_id,
                 query=query.strip(),
                 region=None if clean_region == "전국" else clean_region,
                 facility=None if clean_facility == "공통" else clean_facility,
@@ -62,6 +64,7 @@ def submit_feedback(
     comment: str | None = None,
     region: str | None = None,
     is_fallback: bool = False,
+    user_id: int | None = None,
 ) -> dict[str, Any]:
     engine = get_engine()
     now = datetime.now(timezone.utc)
@@ -71,6 +74,7 @@ def submit_feedback(
         result = conn.execute(
             feedback_table.insert().values(
                 session_id=(session_id or "").strip() or None,
+                user_id=user_id,
                 query=query.strip(),
                 answer_summary=(answer_summary or "").strip()[:1000],
                 rating=rating,
@@ -264,6 +268,7 @@ def list_chat_history(
     query: str = "",
     region: str | None = None,
     channel: Literal["chat", "stream", "vision"] | None = None,
+    user_id: int | None = None,
     limit: int = 30,
     offset: int = 0,
 ) -> dict[str, Any]:
@@ -276,6 +281,8 @@ def list_chat_history(
         stmt = select(chat_logs_table).order_by(
             chat_logs_table.c.created_at.desc(), chat_logs_table.c.id.desc()
         )
+        if user_id is not None:
+            stmt = stmt.where(chat_logs_table.c.user_id == user_id)
         if clean_sid:
             stmt = stmt.where(chat_logs_table.c.session_id == clean_sid)
         if clean_region:

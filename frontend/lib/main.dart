@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'core/app_theme.dart';
+import 'core/auth_controller.dart';
 import 'core/location_service.dart';
 import 'core/recycle_api_client.dart';
+import 'features/auth/auth_sheet.dart';
+import 'features/auth/welcome_gate_page.dart';
 import 'features/easter_eggs/easter_egg.dart';
 import 'features/home/chat_section.dart';
 import 'features/home/home_schedule_card.dart';
@@ -20,11 +23,15 @@ class RecycleAllApp extends StatelessWidget {
     RecycleApiClient? apiClient,
     this.locationFetcher,
     this.photoPicker,
+    this.authController,
+    this.initialGuestMode = false,
   }) : apiClient = apiClient ?? RecycleApiClient();
 
   final RecycleApiClient apiClient;
   final GpsLocationFetcher? locationFetcher;
   final PhotoPickerHandler? photoPicker;
+  final AuthController? authController;
+  final bool initialGuestMode;
 
   @override
   Widget build(BuildContext context) {
@@ -32,11 +39,84 @@ class RecycleAllApp extends StatelessWidget {
       title: 'Re:Cycle All',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
-      home: MainShellPage(
+      home: _AppEntryShell(
         apiClient: apiClient,
         locationFetcher: locationFetcher,
         photoPicker: photoPicker,
+        authController: authController,
+        initialGuestMode: initialGuestMode,
       ),
+    );
+  }
+}
+
+class _AppEntryShell extends StatefulWidget {
+  const _AppEntryShell({
+    required this.apiClient,
+    this.locationFetcher,
+    this.photoPicker,
+    this.authController,
+    this.initialGuestMode = false,
+  });
+
+  final RecycleApiClient apiClient;
+  final GpsLocationFetcher? locationFetcher;
+  final PhotoPickerHandler? photoPicker;
+  final AuthController? authController;
+  final bool initialGuestMode;
+
+  @override
+  State<_AppEntryShell> createState() => _AppEntryShellState();
+}
+
+class _AppEntryShellState extends State<_AppEntryShell> {
+  late final AuthController _authController;
+  late final bool _ownsAuthController;
+  late bool _enteredAsGuest;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsAuthController = widget.authController == null;
+    _authController =
+        widget.authController ?? AuthController(apiClient: widget.apiClient);
+    _enteredAsGuest = widget.initialGuestMode;
+    _authController.init();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsAuthController) {
+      _authController.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _authController,
+      builder: (context, _) {
+        if (_authController.initializing && !_enteredAsGuest) {
+          return const Scaffold(
+            backgroundColor: AppColors.surfaceMint,
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (!_authController.isLoggedIn && !_enteredAsGuest) {
+          return WelcomeGatePage(
+            authController: _authController,
+            onContinueAsGuest: () => setState(() => _enteredAsGuest = true),
+          );
+        }
+        return MainShellPage(
+          apiClient: widget.apiClient,
+          locationFetcher: widget.locationFetcher,
+          photoPicker: widget.photoPicker,
+          authController: _authController,
+          onLoggedOut: () => setState(() => _enteredAsGuest = false),
+        );
+      },
     );
   }
 }
@@ -45,13 +125,17 @@ class MainShellPage extends StatefulWidget {
   const MainShellPage({
     super.key,
     required this.apiClient,
+    required this.authController,
     this.locationFetcher,
     this.photoPicker,
+    this.onLoggedOut,
   });
 
   final RecycleApiClient apiClient;
+  final AuthController authController;
   final GpsLocationFetcher? locationFetcher;
   final PhotoPickerHandler? photoPicker;
+  final VoidCallback? onLoggedOut;
 
   @override
   State<MainShellPage> createState() => _MainShellPageState();
@@ -66,10 +150,15 @@ class _MainShellPageState extends State<MainShellPage> {
   int _logoTapCount = 0;
   final List<double> _clientLatencies = [];
   int _clientFallbacks = 0;
+  String? _activeSessionId;
 
   @override
   void initState() {
     super.initState();
+    final user = widget.authController.user;
+    if (user != null && user.hasSavedRegion) {
+      _region = user.toRegionSelection();
+    }
     _refreshHealth();
   }
 
@@ -92,7 +181,24 @@ class _MainShellPageState extends State<MainShellPage> {
     );
     if (picked != null && mounted) {
       setState(() => _region = picked);
+      if (widget.authController.isLoggedIn) {
+        await widget.authController.syncRegion(picked);
+      }
     }
+  }
+
+  Future<void> _openAuthSheet() async {
+    await showAuthSheet(
+      context,
+      authController: widget.authController,
+      currentRegion: _region,
+      currentSessionId: _activeSessionId,
+      onApplyRegion: (synced) {
+        if (!mounted) return;
+        setState(() => _region = synced);
+      },
+      onLoggedOut: widget.onLoggedOut,
+    );
   }
 
   void _onLogoTapped() {
@@ -120,13 +226,45 @@ class _MainShellPageState extends State<MainShellPage> {
           ),
         ),
         actions: [
+          ListenableBuilder(
+            listenable: widget.authController,
+            builder: (context, _) {
+              final user = widget.authController.user;
+              final label = user == null
+                  ? '로그인'
+                  : (user.nickname.isNotEmpty ? user.nickname : '내 계정');
+              return Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: ActionChip(
+                  avatar: Icon(
+                    user == null ? Icons.person_outline : Icons.verified_user,
+                    size: 15,
+                    color: user == null ? null : AppColors.seedGreen,
+                  ),
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 72),
+                    child: Text(
+                      label,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  onPressed: _openAuthSheet,
+                ),
+              );
+            },
+          ),
           Padding(
-            padding: const EdgeInsets.only(right: 6),
+            padding: const EdgeInsets.only(right: 4),
             child: ActionChip(
               avatar: const Icon(Icons.location_on, size: 15),
-              label: Text(
-                _region.displayLabel,
-                style: const TextStyle(fontSize: 12),
+              label: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 88),
+                child: Text(
+                  _region.displayLabel,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12),
+                ),
               ),
               onPressed: _pickRegion,
             ),
@@ -200,6 +338,8 @@ class _MainShellPageState extends State<MainShellPage> {
                             apiClient: widget.apiClient,
                             region: _region,
                             photoPicker: widget.photoPicker,
+                            onSessionIdChanged: (sid) => _activeSessionId = sid,
+                            onRulesUpdated: widget.authController.refreshProfile,
                             onSirenTriggered: () => setState(() => _sirenActive = true),
                             onMeasuredTurn: (sec, fallback) {
                               setState(() {

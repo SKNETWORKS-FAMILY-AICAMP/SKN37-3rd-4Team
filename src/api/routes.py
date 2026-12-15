@@ -1,17 +1,28 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import logging
 from time import perf_counter
 from typing import Any, Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 from src.graph.nodes.clarify_node import get_mark_table
 from src.graph.workflow import build_workflow
 from src.rag.vector_store import get_chroma_collection
+from src.schemas.auth import (
+    AuthLoginRequest,
+    AuthRegisterRequest,
+    AuthTokenResponse,
+    ClaimSessionsRequest,
+    KakaoStartResponse,
+    KakaoStatusResponse,
+    UserPreferencesUpdateRequest,
+    UserProfileResponse,
+)
 from src.schemas.frontend import (
     AdminMetricsResponse,
     ChatHistoryItemResponse,
@@ -54,6 +65,17 @@ from src.services.analytics_service import (
     list_feedback,
     record_chat_log,
     submit_feedback,
+)
+from src.services.auth_service import (
+    authenticate_local_user,
+    claim_guest_sessions,
+    complete_kakao_callback,
+    create_kakao_authorize_state,
+    get_kakao_login_status,
+    get_user_from_token,
+    register_local_user,
+    unlink_kakao_account,
+    update_user_preferences,
 )
 from src.services.catalog_service import (
     faq_entries,
@@ -164,13 +186,55 @@ def reset_workflow_app() -> None:
     _workflow_app = None
 
 
+def _extract_bearer_token(authorization: str | None) -> str | None:
+    if not authorization:
+        return None
+    parts = authorization.strip().split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return None
+    token = parts[1].strip()
+    return token or None
+
+
+async def get_optional_current_user(
+    authorization: str | None = Header(default=None, alias="Authorization"),
+) -> dict[str, Any] | None:
+    init_db()
+    token = _extract_bearer_token(authorization)
+    if not token:
+        return None
+    return get_user_from_token(token)
+
+
+async def get_current_user(
+    user: dict[str, Any] | None = Depends(get_optional_current_user),
+) -> dict[str, Any]:
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="로그인이 필요합니다.",
+        )
+    return user
+
+
 def _build_initial_state(
     request: ChatRequest,
     pre_parsed_query: ParsedQuery | None = None,
+    current_user: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str, str, str, list[str]]:
     effective_query, effective_region, effective_facility, custom_space_name, custom_rules = (
         resolve_turn_context(request)
     )
+    if current_user is not None:
+        if not effective_region:
+            saved_prov = (current_user.get("province") or "").strip()
+            saved_dist = (current_user.get("district") or "").strip()
+            if saved_prov and saved_dist:
+                effective_region = f"{saved_prov} {saved_dist}".strip()
+        if not custom_space_name and current_user.get("custom_space_name"):
+            custom_space_name = str(current_user["custom_space_name"])
+        if not custom_rules and current_user.get("custom_rules"):
+            custom_rules = list(current_user["custom_rules"])
     initial_state: dict[str, Any] = {
         "user_query": effective_query,
         "user_region": effective_region,
@@ -288,6 +352,7 @@ def _persist_turn_and_log(
     custom_rules: list[str],
     elapsed_ms: float,
     channel: Literal["chat", "stream", "vision"],
+    user_id: int | None = None,
 ) -> None:
     record_session_turn(
         session_id,
@@ -297,6 +362,7 @@ def _persist_turn_and_log(
         answer,
         custom_space_name=custom_space_name,
         custom_rules=custom_rules,
+        user_id=user_id,
     )
     try:
         record_chat_log(
@@ -307,6 +373,7 @@ def _persist_turn_and_log(
             answer=answer,
             elapsed_ms=elapsed_ms,
             channel=channel,
+            user_id=user_id,
         )
     except Exception as exc:
         logger.debug("chat_log 저장 건너뜀: %s", exc)
@@ -316,12 +383,14 @@ async def _execute_chat_request(
     request: ChatRequest,
     channel: Literal["chat", "stream", "vision"] = "chat",
     pre_parsed_query: ParsedQuery | None = None,
+    current_user: dict[str, Any] | None = None,
 ) -> FinalAnswer:
     started = perf_counter()
     target_lang = resolve_target_language(request.lang, request.query)
     initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(
         request,
         pre_parsed_query=pre_parsed_query,
+        current_user=current_user,
     )
     initial_state["user_query"] = await prepare_korean_query(initial_state["user_query"])
 
@@ -355,6 +424,7 @@ async def _execute_chat_request(
             custom_rules=custom_rules,
             elapsed_ms=elapsed_ms,
             channel=channel,
+            user_id=current_user["id"] if current_user else None,
         )
 
         cited_ids = [c.doc_id for c in (getattr(answer, "citations", None) or [])]
@@ -382,8 +452,11 @@ async def _execute_chat_request(
 
 
 @router.post("/chat", response_model=FinalAnswer, status_code=status.HTTP_200_OK)
-async def chat_endpoint(request: ChatRequest) -> FinalAnswer:
-    return await _execute_chat_request(request)
+async def chat_endpoint(
+    request: ChatRequest,
+    current_user: dict[str, Any] | None = Depends(get_optional_current_user),
+) -> FinalAnswer:
+    return await _execute_chat_request(request, current_user=current_user)
 
 
 async def _parse_vision_inputs(
@@ -487,6 +560,7 @@ async def chat_vision_endpoint(
     history: str | None = Form(default=None),
     lang: str = Form(default="auto"),
     file: UploadFile | None = File(default=None),
+    current_user: dict[str, Any] | None = Depends(get_optional_current_user),
 ) -> FinalAnswer:
     cleaned_query, image_bytes, media_type, parsed_history, chat_turns = await _parse_vision_inputs(
         query, history, file
@@ -575,7 +649,12 @@ async def chat_vision_endpoint(
         history=chat_turns,
         lang=target_lang,
     )
-    return await _execute_chat_request(chat_req, channel="vision", pre_parsed_query=pre_parsed)
+    return await _execute_chat_request(
+        chat_req,
+        channel="vision",
+        pre_parsed_query=pre_parsed,
+        current_user=current_user,
+    )
 
 
 async def _stream_workflow_events(
@@ -584,11 +663,13 @@ async def _stream_workflow_events(
     channel: Literal["stream", "vision"] = "stream",
     emit_initial_status: bool = True,
     pre_parsed_query: ParsedQuery | None = None,
+    current_user: dict[str, Any] | None = None,
 ):
     target_lang = resolve_target_language(request.lang, request.query)
     initial_state, region, facility, custom_space_name, custom_rules = _build_initial_state(
         request,
         pre_parsed_query=pre_parsed_query,
+        current_user=current_user,
     )
     if emit_initial_status:
         yield _sse_event(
@@ -632,6 +713,7 @@ async def _stream_workflow_events(
             custom_rules=custom_rules,
             elapsed_ms=elapsed_ms,
             channel=channel,
+            user_id=current_user["id"] if current_user else None,
         )
         yield _sse_event("answer", final_answer.model_dump())
         yield _sse_event("done", {"ok": True})
@@ -646,10 +728,18 @@ async def _stream_workflow_events(
 
 
 @router.post("/chat/stream")
-async def chat_stream_endpoint(request: ChatRequest) -> StreamingResponse:
+async def chat_stream_endpoint(
+    request: ChatRequest,
+    current_user: dict[str, Any] | None = Depends(get_optional_current_user),
+) -> StreamingResponse:
     started = perf_counter()
     return StreamingResponse(
-        _stream_workflow_events(request, started=started, channel="stream"),
+        _stream_workflow_events(
+            request,
+            started=started,
+            channel="stream",
+            current_user=current_user,
+        ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -664,6 +754,7 @@ async def chat_vision_stream_endpoint(
     history: str | None = Form(default=None),
     lang: str = Form(default="auto"),
     file: UploadFile | None = File(default=None),
+    current_user: dict[str, Any] | None = Depends(get_optional_current_user),
 ) -> StreamingResponse:
     started = perf_counter()
     cleaned_query, image_bytes, _media_type, parsed_history, chat_turns = await _parse_vision_inputs(
@@ -774,6 +865,7 @@ async def chat_vision_stream_endpoint(
                 channel="vision",
                 emit_initial_status=False,
                 pre_parsed_query=pre_parsed,
+                current_user=current_user,
             ):
                 yield chunk
         except Exception:
@@ -787,23 +879,45 @@ async def chat_vision_stream_endpoint(
     )
 
 
+def _assert_session_access(record: Any, current_user: dict[str, Any] | None) -> None:
+    owner_id = getattr(record, "user_id", None)
+    if owner_id is None:
+        return
+    if current_user is None or int(owner_id) != int(current_user["id"]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="해당 대화 기록에 접근할 권한이 없습니다.",
+        )
+
+
 @router.get("/sessions", response_model=SessionListResponse)
 async def list_sessions_endpoint(
     q: str = Query(default=""),
     region: str | None = Query(default=None),
     limit: int = Query(default=30, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    current_user: dict[str, Any] | None = Depends(get_optional_current_user),
 ) -> SessionListResponse:
     return SessionListResponse.model_validate(
-        list_sessions(query=q, region=region, limit=limit, offset=offset)
+        list_sessions(
+            query=q,
+            region=region,
+            user_id=current_user["id"] if current_user else None,
+            limit=limit,
+            offset=offset,
+        )
     )
 
 
 @router.get("/sessions/{session_id}", response_model=SessionHistoryResponse)
-async def get_session_endpoint(session_id: str) -> SessionHistoryResponse:
+async def get_session_endpoint(
+    session_id: str,
+    current_user: dict[str, Any] | None = Depends(get_optional_current_user),
+) -> SessionHistoryResponse:
     record = get_session_record(session_id.strip())
     if record is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="세션을 찾을 수 없습니다.")
+    _assert_session_access(record, current_user)
     return SessionHistoryResponse(
         session_id=record.session_id,
         title=record.title,
@@ -818,11 +932,15 @@ async def get_session_endpoint(session_id: str) -> SessionHistoryResponse:
 
 @router.patch("/sessions/{session_id}", response_model=SessionHistoryResponse)
 async def update_session_endpoint(
-    session_id: str, request: SessionUpdateRequest
+    session_id: str,
+    request: SessionUpdateRequest,
+    current_user: dict[str, Any] | None = Depends(get_optional_current_user),
 ) -> SessionHistoryResponse:
-    record = update_session_title(session_id.strip(), request.title)
-    if record is None:
+    existing = get_session_record(session_id.strip())
+    if existing is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="세션을 찾을 수 없습니다.")
+    _assert_session_access(existing, current_user)
+    record = update_session_title(session_id.strip(), request.title)
     return SessionHistoryResponse(
         session_id=record.session_id,
         title=record.title,
@@ -836,7 +954,13 @@ async def update_session_endpoint(
 
 
 @router.delete("/sessions/{session_id}")
-async def delete_session_endpoint(session_id: str) -> dict[str, bool]:
+async def delete_session_endpoint(
+    session_id: str,
+    current_user: dict[str, Any] | None = Depends(get_optional_current_user),
+) -> dict[str, bool]:
+    existing = get_session_record(session_id.strip())
+    if existing is not None:
+        _assert_session_access(existing, current_user)
     return {"deleted": delete_session_record(session_id.strip())}
 
 
@@ -848,6 +972,7 @@ async def list_chat_history_endpoint(
     channel: Literal["chat", "stream", "vision"] | None = Query(default=None),
     limit: int = Query(default=30, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    current_user: dict[str, Any] | None = Depends(get_optional_current_user),
 ) -> ChatHistoryListResponse:
     return ChatHistoryListResponse.model_validate(
         list_chat_history(
@@ -855,6 +980,7 @@ async def list_chat_history_endpoint(
             query=q,
             region=region,
             channel=channel,
+            user_id=current_user["id"] if current_user else None,
             limit=limit,
             offset=offset,
         )
@@ -877,13 +1003,25 @@ async def delete_chat_history_item_endpoint(log_id: int) -> dict[str, bool]:
 @router.post("/sessions/{session_id}/custom-rules", response_model=CustomRulesResponse)
 @router.put("/sessions/{session_id}/custom-rules", response_model=CustomRulesResponse)
 async def upsert_custom_rules_endpoint(
-    session_id: str, request: CustomRulesRequest
+    session_id: str,
+    request: CustomRulesRequest,
+    current_user: dict[str, Any] | None = Depends(get_optional_current_user),
 ) -> CustomRulesResponse:
+    existing = get_session_record(session_id.strip())
+    if existing is not None:
+        _assert_session_access(existing, current_user)
     record = set_session_custom_rules(
         session_id=session_id,
         rules=request.rules,
         space_name=request.space_name,
+        user_id=current_user["id"] if current_user else None,
     )
+    if current_user is not None:
+        update_user_preferences(
+            current_user["id"],
+            custom_space_name=request.space_name or "",
+            custom_rules=request.rules,
+        )
     return CustomRulesResponse(
         session_id=record.session_id,
         space_name=record.custom_space_name,
@@ -893,22 +1031,203 @@ async def upsert_custom_rules_endpoint(
 
 
 @router.get("/sessions/{session_id}/custom-rules", response_model=CustomRulesResponse)
-async def get_custom_rules_endpoint(session_id: str) -> CustomRulesResponse:
+async def get_custom_rules_endpoint(
+    session_id: str,
+    current_user: dict[str, Any] | None = Depends(get_optional_current_user),
+) -> CustomRulesResponse:
     sid = session_id.strip()
     record = get_session_record(sid)
     if record is None:
+        if current_user is not None:
+            return CustomRulesResponse(
+                session_id=sid,
+                space_name=current_user.get("custom_space_name"),
+                rules=list(current_user.get("custom_rules") or []),
+                rule_count=len(current_user.get("custom_rules") or []),
+            )
         return CustomRulesResponse(session_id=sid, space_name=None, rules=[], rule_count=0)
+    _assert_session_access(record, current_user)
+    space_name = record.custom_space_name
+    rules = list(record.custom_rules)
+    if not rules and current_user is not None:
+        space_name = space_name or current_user.get("custom_space_name")
+        rules = list(current_user.get("custom_rules") or [])
     return CustomRulesResponse(
         session_id=record.session_id,
-        space_name=record.custom_space_name,
-        rules=record.custom_rules,
-        rule_count=len(record.custom_rules),
+        space_name=space_name,
+        rules=rules,
+        rule_count=len(rules),
     )
 
 
 @router.delete("/sessions/{session_id}/custom-rules")
-async def delete_custom_rules_endpoint(session_id: str) -> dict[str, bool]:
-    return {"deleted": clear_session_custom_rules(session_id)}
+async def delete_custom_rules_endpoint(
+    session_id: str,
+    current_user: dict[str, Any] | None = Depends(get_optional_current_user),
+) -> dict[str, bool]:
+    existing = get_session_record(session_id.strip())
+    if existing is not None:
+        _assert_session_access(existing, current_user)
+    deleted = clear_session_custom_rules(session_id)
+    if current_user is not None:
+        update_user_preferences(
+            current_user["id"],
+            custom_space_name="",
+            custom_rules=[],
+        )
+    return {"deleted": deleted}
+
+
+@router.post("/auth/register", response_model=AuthTokenResponse, status_code=status.HTTP_201_CREATED)
+async def auth_register_endpoint(request: AuthRegisterRequest) -> AuthTokenResponse:
+    init_db()
+    try:
+        res = register_local_user(
+            email=request.email,
+            password=request.password,
+            nickname=request.nickname,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return AuthTokenResponse.model_validate(res)
+
+
+@router.post("/auth/login", response_model=AuthTokenResponse)
+async def auth_login_endpoint(request: AuthLoginRequest) -> AuthTokenResponse:
+    init_db()
+    try:
+        res = authenticate_local_user(email=request.email, password=request.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+    return AuthTokenResponse.model_validate(res)
+
+
+@router.get("/auth/me", response_model=UserProfileResponse)
+async def auth_me_endpoint(
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> UserProfileResponse:
+    return UserProfileResponse.model_validate(current_user)
+
+
+@router.patch("/auth/me/preferences", response_model=UserProfileResponse)
+async def auth_update_preferences_endpoint(
+    request: UserPreferencesUpdateRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> UserProfileResponse:
+    updated = update_user_preferences(
+        current_user["id"],
+        nickname=request.nickname,
+        province=request.province,
+        district=request.district,
+        neighborhood=request.neighborhood,
+        custom_space_name=request.custom_space_name,
+        custom_rules=request.custom_rules,
+    )
+    return UserProfileResponse.model_validate(updated)
+
+
+@router.post("/auth/sessions/claim")
+async def auth_claim_sessions_endpoint(
+    request: ClaimSessionsRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, int]:
+    claimed = claim_guest_sessions(current_user["id"], request.session_ids)
+    return {"claimed_count": claimed}
+
+
+@router.post("/auth/kakao/start", response_model=KakaoStartResponse)
+async def kakao_start_endpoint(request: Request) -> KakaoStartResponse:
+    init_db()
+    callback_url = str(request.url_for("kakao_callback_endpoint"))
+    try:
+        res = create_kakao_authorize_state(redirect_uri=callback_url)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    return KakaoStartResponse.model_validate(res)
+
+
+@router.post("/auth/kakao/link/start", response_model=KakaoStartResponse)
+async def kakao_link_start_endpoint(
+    request: Request,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> KakaoStartResponse:
+    init_db()
+    callback_url = str(request.url_for("kakao_callback_endpoint"))
+    try:
+        res = create_kakao_authorize_state(
+            redirect_uri=callback_url,
+            link_user_id=current_user["id"],
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    return KakaoStartResponse.model_validate(res)
+
+
+@router.delete("/auth/kakao/link", response_model=UserProfileResponse)
+async def kakao_unlink_endpoint(
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> UserProfileResponse:
+    init_db()
+    try:
+        updated = unlink_kakao_account(current_user["id"])
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return UserProfileResponse.model_validate(updated)
+
+
+@router.get("/auth/kakao/callback", name="kakao_callback_endpoint", response_class=HTMLResponse)
+async def kakao_callback_endpoint(
+    state: str = Query(default=""),
+    code: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    error_description: str | None = Query(default=None),
+) -> HTMLResponse:
+    init_db()
+    ok, message = await complete_kakao_callback(
+        state=state,
+        code=code,
+        error=error,
+        error_description=error_description,
+    )
+    safe_msg = html.escape(message)
+    badge = "✅ 카카오 로그인 완료" if ok else "⚠️ 카카오 로그인 실패"
+    accent = "#2F6B57" if ok else "#B91C1C"
+    body = f"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Re:Cycle All - 카카오 로그인</title>
+  <style>
+    body {{ font-family: system-ui, -apple-system, sans-serif; background: #F6FAF7; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px; }}
+    .card {{ background: #fff; border: 2px solid {accent}; border-radius: 16px; padding: 28px; max-width: 420px; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,0.08); }}
+    h1 {{ font-size: 20px; color: {accent}; margin: 0 0 12px; }}
+    p {{ font-size: 15px; color: #334155; line-height: 1.5; margin: 0 0 16px; }}
+    small {{ color: #64748B; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>{badge}</h1>
+    <p>{safe_msg}</p>
+    <small>이 브라우저 창을 닫고 Re:Cycle All 앱으로 돌아가 주세요.</small>
+  </div>
+  <script>setTimeout(function() {{ try {{ window.close(); }} catch (e) {{}} }}, 1500);</script>
+</body>
+</html>"""
+    return HTMLResponse(content=body, status_code=status.HTTP_200_OK)
+
+
+@router.get("/auth/kakao/status/{state}", response_model=KakaoStatusResponse)
+async def kakao_status_endpoint(state: str) -> KakaoStatusResponse:
+    init_db()
+    return KakaoStatusResponse.model_validate(get_kakao_login_status(state))
 
 
 @router.get("/meta/regions", response_model=RegionMetaResponse)
@@ -1019,7 +1338,10 @@ async def catalog_evaluation_endpoint() -> EvaluationSummaryResponse:
 
 
 @router.post("/feedback", response_model=FeedbackResponse, status_code=status.HTTP_201_CREATED)
-async def submit_feedback_endpoint(request: FeedbackRequest) -> FeedbackResponse:
+async def submit_feedback_endpoint(
+    request: FeedbackRequest,
+    current_user: dict[str, Any] | None = Depends(get_optional_current_user),
+) -> FeedbackResponse:
     saved = submit_feedback(
         session_id=request.session_id,
         query=request.query,
@@ -1028,6 +1350,7 @@ async def submit_feedback_endpoint(request: FeedbackRequest) -> FeedbackResponse
         comment=request.comment,
         region=request.region,
         is_fallback=request.is_fallback,
+        user_id=current_user["id"] if current_user else None,
     )
     return FeedbackResponse.model_validate(saved)
 

@@ -19,6 +19,8 @@ class ChatSection extends StatefulWidget {
     required this.onSirenTriggered,
     required this.onMeasuredTurn,
     this.photoPicker,
+    this.onSessionIdChanged,
+    this.onRulesUpdated,
   });
 
   final RecycleApiClient apiClient;
@@ -26,6 +28,8 @@ class ChatSection extends StatefulWidget {
   final VoidCallback onSirenTriggered;
   final void Function(double elapsedSeconds, bool isFallback) onMeasuredTurn;
   final PhotoPickerHandler? photoPicker;
+  final ValueChanged<String>? onSessionIdChanged;
+  final VoidCallback? onRulesUpdated;
 
   @override
   State<ChatSection> createState() => _ChatSectionState();
@@ -51,6 +55,9 @@ class _ChatSectionState extends State<ChatSection> {
       onMeasuredTurn: widget.onMeasuredTurn,
       photoPicker: widget.photoPicker,
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onSessionIdChanged?.call(_controller.sessionId);
+    });
   }
 
   @override
@@ -172,9 +179,14 @@ class _ChatSectionState extends State<ChatSection> {
         hasMessages: _controller.messages.isNotEmpty,
         onLoadSession: (sid, loaded) {
           _controller.loadSession(sid, loaded);
+          widget.onSessionIdChanged?.call(sid);
           Navigator.of(ctx).pop();
         },
-        onDeletedSession: _controller.handleDeletedSession,
+        onDeletedSession: (sid) {
+          _controller.handleDeletedSession(sid);
+          widget.onSessionIdChanged?.call(_controller.sessionId);
+        },
+        onRulesUpdated: widget.onRulesUpdated,
       ),
     );
   }
@@ -196,7 +208,10 @@ class _ChatSectionState extends State<ChatSection> {
               isSending: isSending,
               onSelectLang: _controller.setLanguage,
               onOpenHistory: _openHistoryAndRulesSheet,
-              onResetChat: _controller.resetChat,
+              onResetChat: () {
+                _controller.resetChat();
+                widget.onSessionIdChanged?.call(_controller.sessionId);
+              },
             ),
             Expanded(
               child: Container(
