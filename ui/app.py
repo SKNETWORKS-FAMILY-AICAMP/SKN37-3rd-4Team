@@ -15,6 +15,7 @@ import dashboard
 import item_search
 import easter_egg_game
 import nearby
+import auth_ui
 
 from components import load_styles
 
@@ -41,19 +42,29 @@ def _on_logo_click() -> None:
 # 1. 페이지 설정
 st.set_page_config(
     page_title="Re:Cycle All",
-    page_icon="♻️",
+    page_icon=str(auth_ui.APP_ICON_PATH) if auth_ui.APP_ICON_PATH.exists() else "♻️",
     layout="centered",
     initial_sidebar_state="collapsed"
 )
 
 load_styles()
+auth_ui.handle_kakao_query_callback()
+
+show_welcome = (
+    ("pytest" not in sys.modules or bool(st.session_state.get("force_auth_gate")))
+    and not st.session_state.get("auth_entered", False)
+    and auth_ui.current_user() is None
+)
+if show_welcome:
+    auth_ui.render_welcome_gate()
+    st.stop()
 
 
-# 2. 상단 제목 및 지역 설정
+# 2. 상단 제목, 계정 및 지역 설정
 with st.container(key="app_header"):
 
-    title_col, region_col = st.columns(
-        [1.3, 1],
+    title_col, auth_col, region_col = st.columns(
+        [1.15, 0.85, 1.0],
         vertical_alignment="center"
     )
 
@@ -62,6 +73,9 @@ with st.container(key="app_header"):
 
     with region_col:
         region = location.render()
+
+    with auth_col:
+        auth_ui.render_header_auth_popover(region)
 
 
 # 3. 메인 화면 영역
