@@ -10,12 +10,16 @@ import streamlit as st
 
 from backend_adapter import (
     ask,
+    clear_ui_custom_rules,
     delete_ui_session,
+    get_ui_custom_rules,
     list_ui_sessions,
     load_ui_session_messages,
     rename_ui_session,
+    save_ui_custom_rules,
     save_ui_feedback,
 )
+import auth_ui
 
 _CHAT_LANG_LABELS = {
     "auto": "🌐 언어: 자동 감지 (Auto)",
@@ -114,6 +118,50 @@ def _activate_loaded_session(session_id: str, loaded_messages: list[dict]) -> No
 
 
 def render_history_popover(current_session_id: str, messages: list[dict]) -> None:
+    uid = auth_ui.current_user_id()
+    with st.expander("🏠 우리 아파트·공간 커스텀 규칙", expanded=False):
+        saved_rules = get_ui_custom_rules(current_session_id, user_id=uid)
+        if st.session_state.pop("_pending_custom_rules_clear", False):
+            st.session_state["custom_rules_space_input"] = ""
+            st.session_state["custom_rules_text_input"] = ""
+        else:
+            if "custom_rules_space_input" not in st.session_state:
+                st.session_state["custom_rules_space_input"] = saved_rules.get("space_name") or ""
+            if "custom_rules_text_input" not in st.session_state:
+                st.session_state["custom_rules_text_input"] = "\n".join(saved_rules.get("rules") or [])
+        space_val = st.text_input(
+            "공간명",
+            key="custom_rules_space_input",
+            placeholder="예: OO아파트 101동",
+        )
+        rules_val = st.text_area(
+            "규칙 입력 (줄바꿈 구분)",
+            key="custom_rules_text_input",
+            placeholder="투명페트병은 수요일에만 배출",
+            height=80,
+        )
+        r_clear_col, r_save_col = st.columns(2)
+        if r_clear_col.button("규칙 초기화", key="custom_rules_clear_btn", width="stretch"):
+            clear_ui_custom_rules(session_id=current_session_id, user_id=uid)
+            st.session_state["_pending_custom_rules_clear"] = True
+            if uid is not None and isinstance(st.session_state.get("auth_user"), dict):
+                st.session_state["auth_user"]["custom_space_name"] = None
+                st.session_state["auth_user"]["custom_rules"] = []
+            st.toast("커스텀 규칙을 초기화했습니다.")
+            st.rerun()
+        if r_save_col.button("규칙 저장", key="custom_rules_save_btn", width="stretch"):
+            saved_list = save_ui_custom_rules(
+                session_id=current_session_id,
+                raw_text=rules_val,
+                space_name=space_val,
+                user_id=uid,
+            )
+            if uid is not None and isinstance(st.session_state.get("auth_user"), dict):
+                st.session_state["auth_user"]["custom_space_name"] = space_val.strip() or None
+                st.session_state["auth_user"]["custom_rules"] = saved_list
+            st.toast("커스텀 규칙이 저장되었습니다.")
+            st.rerun()
+
     st.caption("이전 대화를 불러와 이어서 질문하거나 정리할 수 있습니다.")
     search_query = st.text_input(
         "기록 검색",
@@ -121,7 +169,7 @@ def render_history_popover(current_session_id: str, messages: list[dict]) -> Non
         placeholder="품목·질문·지역 검색",
         label_visibility="collapsed",
     )
-    sessions = list_ui_sessions(query=search_query, limit=15)
+    sessions = list_ui_sessions(query=search_query, limit=15, user_id=uid)
 
     if messages or any(item.get("session_id") == current_session_id for item in sessions):
         with st.container(key="history_rename_box"):
@@ -248,6 +296,8 @@ def render(region):
             ask_kwargs["session_id"] = session_id
         if "lang" in ask_params:
             ask_kwargs["lang"] = request.get("lang") or st.session_state.get("chat_lang_code", "auto")
+        if "user_id" in ask_params:
+            ask_kwargs["user_id"] = auth_ui.current_user_id()
         request["future"] = pool.submit(
             ask,
             message["content"],
@@ -303,6 +353,7 @@ def render(region):
                             answer_summary=message.get("content", ""),
                             region=region,
                             is_fallback=message.get("status") == "unavailable",
+                            user_id=auth_ui.current_user_id(),
                         ):
                             st.session_state[saved_key] = rating_choice
 

@@ -9,6 +9,7 @@ import pydeck as pdk
 import streamlit as st
 
 from backend_adapter import find_nearby_collection_points, import_ui_collection_points_csv
+from gps_helper import render_gps_button
 
 CATEGORIES = ["전체", "의류수거함", "폐건전지", "폐의약품", "폐형광등", "소형가전", "종이팩"]
 RADIUS_OPTIONS = {"1km": 1000, "2km": 2000, "5km": 5000}
@@ -74,13 +75,14 @@ def _render_interactive_map(
     *,
     center_lat: float | None,
     center_lng: float | None,
+    my_gps: dict[str, float] | None = None,
 ) -> dict[str, Any] | None:
     coord_entries = [
         entry
         for entry in items
         if entry.get("lat") is not None and entry.get("lng") is not None
     ]
-    if not coord_entries:
+    if not coord_entries and not my_gps:
         return None
 
     map_rows = [
@@ -100,27 +102,79 @@ def _render_interactive_map(
     ]
     map_df = pd.DataFrame(map_rows)
 
-    avg_lat = center_lat if center_lat is not None else float(map_df["lat"].mean())
-    avg_lon = center_lng if center_lng is not None else float(map_df["lon"].mean())
-
-    layer = pdk.Layer(
-        "ScatterplotLayer",
-        id=_LAYER_ID,
-        data=map_df,
-        get_position=["lon", "lat"],
-        get_fill_color="color",
-        get_line_color=[255, 255, 255],
-        line_width_min_pixels=2,
-        stroked=True,
-        radius_units="pixels",
-        get_radius="radius",
-        radius_min_pixels=7,
-        radius_max_pixels=18,
-        pickable=True,
-        auto_highlight=True,
+    avg_lat = (
+        center_lat
+        if center_lat is not None
+        else (
+            float(my_gps["lat"])
+            if my_gps
+            else float(map_df["lat"].mean())
+        )
     )
+    avg_lon = (
+        center_lng
+        if center_lng is not None
+        else (
+            float(my_gps["lng"])
+            if my_gps
+            else float(map_df["lon"].mean())
+        )
+    )
+
+    layers = []
+    if not map_df.empty:
+        layers.append(
+            pdk.Layer(
+                "ScatterplotLayer",
+                id=_LAYER_ID,
+                data=map_df,
+                get_position=["lon", "lat"],
+                get_fill_color="color",
+                get_line_color=[255, 255, 255],
+                line_width_min_pixels=2,
+                stroked=True,
+                radius_units="pixels",
+                get_radius="radius",
+                radius_min_pixels=7,
+                radius_max_pixels=18,
+                pickable=True,
+                auto_highlight=True,
+            )
+        )
+    if my_gps:
+        gps_df = pd.DataFrame(
+            [
+                {
+                    "lat": float(my_gps["lat"]),
+                    "lon": float(my_gps["lng"]),
+                    "name": "내 현재 위치 (GPS)",
+                    "category": "내 위치",
+                    "distance_txt": "",
+                    "address": f"{my_gps['lat']:.5f}, {my_gps['lng']:.5f}",
+                    "note": "브라우저 GPS 기준",
+                }
+            ]
+        )
+        layers.append(
+            pdk.Layer(
+                "ScatterplotLayer",
+                id="my_gps_pin",
+                data=gps_df,
+                get_position=["lon", "lat"],
+                get_fill_color=[37, 99, 235, 240],
+                get_line_color=[255, 255, 255],
+                line_width_min_pixels=3,
+                stroked=True,
+                radius_units="pixels",
+                get_radius=12,
+                radius_min_pixels=10,
+                radius_max_pixels=16,
+                pickable=True,
+            )
+        )
+
     deck = pdk.Deck(
-        layers=[layer],
+        layers=layers,
         initial_view_state=pdk.ViewState(
             latitude=avg_lat,
             longitude=avg_lon,
@@ -170,11 +224,26 @@ def render(region: dict | None = None) -> None:
         key="nearby_radius_label",
     )
 
+    gps_lat, gps_lng, gps_err = render_gps_button(
+        key="nearby_gps_btn",
+        label="📡 현재 내 위치(GPS)로 주변 찾기",
+    )
+    if gps_err:
+        st.warning(f"GPS 확인 실패: {gps_err}")
+    elif gps_lat is not None and gps_lng is not None:
+        st.session_state["nearby_use_coords"] = True
+        st.session_state["nearby_lat_input"] = round(gps_lat, 6)
+        st.session_state["nearby_lng_input"] = round(gps_lng, 6)
+        st.session_state["nearby_my_gps"] = {"lat": gps_lat, "lng": gps_lng}
+        st.rerun()
+
     use_coords = st.checkbox(
         "GPS 좌표(위도·경도)로 직접 조회",
         value=False,
         key="nearby_use_coords",
     )
+    if not use_coords:
+        st.session_state.pop("nearby_my_gps", None)
     lat: float | None = None
     lng: float | None = None
     if use_coords:
@@ -184,7 +253,7 @@ def render(region: dict | None = None) -> None:
                 "위도(lat)",
                 min_value=33.0,
                 max_value=39.0,
-                value=37.4979,
+                value=float(st.session_state.get("nearby_lat_input", 37.6137)),
                 format="%.6f",
                 key="nearby_lat_input",
             )
@@ -194,7 +263,7 @@ def render(region: dict | None = None) -> None:
                 "경도(lng)",
                 min_value=124.0,
                 max_value=132.0,
-                value=127.0276,
+                value=float(st.session_state.get("nearby_lng_input", 127.0626)),
                 format="%.6f",
                 key="nearby_lng_input",
             )
@@ -214,10 +283,12 @@ def render(region: dict | None = None) -> None:
     st.caption(f"조회 결과 {len(items)}건 · 데이터 출처: {sources} · 카카오 로컬 API: {ext_badge}")
 
     resolved_coords = result.get("resolved_coords") or {}
+    my_gps = st.session_state.get("nearby_my_gps") if use_coords else None
     selected_point = _render_interactive_map(
         items,
         center_lat=resolved_coords.get("lat"),
         center_lng=resolved_coords.get("lng"),
+        my_gps=my_gps,
     )
     if selected_point is not None:
         _render_point_card(selected_point, highlighted=True)

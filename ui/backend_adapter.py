@@ -334,6 +334,7 @@ async def _request(
     on_status=None,
     session_id: str | None = None,
     lang: str = "auto",
+    user_id: int | None = None,
 ) -> dict:
     from configs.settings import settings
     from src.api.routes import build_stream_status_payload
@@ -417,9 +418,21 @@ async def _request(
         except (OSError, ValueError, KeyError):
             LOGGER.warning("질의에 명시된 지역을 일정 데이터에서 확인하지 못했습니다.")
         region_text = " ".join(resolved.get(key, "") for key in ("province", "district")).strip() if resolved.get("district") else ""
+        rules_info = (
+            get_ui_custom_rules(session_id or "", user_id=user_id)
+            if (session_id or user_id is not None)
+            else {"space_name": "", "rules": []}
+        )
         initial_state = {
-            "user_query": question, "user_region": region_text, "user_facility": "",
-            "restrict_retrieval_region": True, "retry_count": 0, "retrieved_chunks": [], "mcp_results": [],
+            "user_query": question,
+            "user_region": region_text,
+            "user_facility": "",
+            "custom_space_name": rules_info.get("space_name") or "",
+            "custom_rules": list(rules_info.get("rules") or []),
+            "restrict_retrieval_region": True,
+            "retry_count": 0,
+            "retrieved_chunks": [],
+            "mcp_results": [],
         }
         if pre_parsed is not None:
             pre_parsed.region = region_text or "전국"
@@ -510,6 +523,7 @@ def _persist_ui_turn(
     final_answer: Any,
     elapsed_ms: float,
     channel: str,
+    user_id: int | None = None,
 ) -> None:
     """Streamlit 채팅 턴과 로그를 SQLite 세션/이력 DB에 저장합니다."""
     from src.services.analytics_service import record_chat_log
@@ -520,7 +534,7 @@ def _persist_ui_turn(
     region_text = _region_text_from_dict(region) or None
     ans = _build_final_answer_for_log(question, result, final_answer)
     raw_query = (question or "").strip() or "(사진 첨부)"
-    record_session_turn(session_id, raw_query, region_text, None, ans)
+    record_session_turn(session_id, raw_query, region_text, None, ans, user_id=user_id)
     record_chat_log(
         session_id=session_id,
         query=raw_query,
@@ -529,6 +543,7 @@ def _persist_ui_turn(
         answer=ans,
         elapsed_ms=elapsed_ms,
         channel="vision" if channel == "vision" else "chat",
+        user_id=user_id,
     )
 
 
@@ -559,14 +574,18 @@ def _format_saved_answer_markdown(answer_data: dict | None, region_text: str, fa
     return "\n\n".join(parts) or fallback_text
 
 
-def list_ui_sessions(query: str = "", limit: int = 20) -> list[dict]:
+def list_ui_sessions(
+    query: str = "",
+    limit: int = 20,
+    user_id: int | None = None,
+) -> list[dict]:
     """Streamlit 채팅 기록 팝오버에 표시할 저장된 세션 목록을 반환합니다."""
     try:
         from src.services.database import init_db
         from src.services.session_store import list_sessions
 
         init_db()
-        res = list_sessions(query=query, limit=limit)
+        res = list_sessions(query=query, user_id=user_id, limit=limit)
         return list(res.get("items") or [])
     except Exception:
         LOGGER.exception("저장된 세션 목록 조회 실패")
@@ -679,6 +698,7 @@ def save_ui_feedback(
     answer_summary: str,
     region: dict | None,
     is_fallback: bool = False,
+    user_id: int | None = None,
 ) -> bool:
     rating = {"도움 됨": "helpful", "도움 안 됨": "unhelpful"}.get(rating_label)
     if rating is None:
@@ -695,11 +715,162 @@ def save_ui_feedback(
             answer_summary=answer_summary,
             region=_region_text_from_dict(region) or None,
             is_fallback=is_fallback,
+            user_id=user_id,
         )
         return True
     except Exception:
         LOGGER.exception("답변 피드백 저장 실패")
         return False
+
+
+def reverse_geocode_ui_coords(lat: float, lng: float) -> dict:
+    from src.services.collection_point_service import reverse_geocode_coords
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(reverse_geocode_coords(lat, lng))
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(lambda: asyncio.run(reverse_geocode_coords(lat, lng))).result()
+
+
+def get_ui_custom_rules(session_id: str, user_id: int | None = None) -> dict:
+    from src.services.auth_service import get_user_by_id
+    from src.services.database import init_db
+    from src.services.session_store import get_session_record
+
+    init_db()
+    record = get_session_record(session_id.strip())
+    if record is not None and (record.custom_rules or record.custom_space_name):
+        return {
+            "space_name": record.custom_space_name or "",
+            "rules": list(record.custom_rules),
+        }
+    if user_id is not None:
+        user = get_user_by_id(user_id)
+        if user is not None:
+            return {
+                "space_name": user.get("custom_space_name") or "",
+                "rules": list(user.get("custom_rules") or []),
+            }
+    return {"space_name": "", "rules": []}
+
+
+def save_ui_custom_rules(
+    *,
+    session_id: str,
+    raw_text: str,
+    space_name: str = "",
+    user_id: int | None = None,
+) -> list[str]:
+    from src.services.auth_service import update_user_preferences
+    from src.services.database import init_db
+    from src.services.session_store import set_session_custom_rules
+
+    init_db()
+    rules = [line.strip() for line in raw_text.splitlines() if line.strip()]
+    set_session_custom_rules(
+        session_id=session_id,
+        rules=rules,
+        space_name=space_name.strip() or None,
+        user_id=user_id,
+    )
+    if user_id is not None:
+        update_user_preferences(
+            user_id,
+            custom_space_name=space_name.strip(),
+            custom_rules=rules,
+        )
+    return rules
+
+
+def clear_ui_custom_rules(*, session_id: str, user_id: int | None = None) -> None:
+    from src.services.auth_service import update_user_preferences
+    from src.services.database import init_db
+    from src.services.session_store import clear_session_custom_rules
+
+    init_db()
+    clear_session_custom_rules(session_id)
+    if user_id is not None:
+        update_user_preferences(user_id, custom_space_name="", custom_rules=[])
+
+
+def register_ui_user(*, email: str, password: str, nickname: str = "") -> dict:
+    from src.services.auth_service import register_local_user
+    from src.services.database import init_db
+
+    init_db()
+    return register_local_user(email=email, password=password, nickname=nickname)
+
+
+def login_ui_user(*, email: str, password: str) -> dict:
+    from src.services.auth_service import authenticate_local_user
+    from src.services.database import init_db
+
+    init_db()
+    return authenticate_local_user(email=email, password=password)
+
+
+def get_ui_user_from_token(token: str | None) -> dict | None:
+    from src.services.auth_service import get_user_from_token
+    from src.services.database import init_db
+
+    init_db()
+    return get_user_from_token(token)
+
+
+def update_ui_user_preferences(user_id: int, **kwargs) -> dict:
+    from src.services.auth_service import update_user_preferences
+    from src.services.database import init_db
+
+    init_db()
+    return update_user_preferences(user_id, **kwargs)
+
+
+def claim_ui_guest_sessions(user_id: int, session_ids: list[str]) -> int:
+    from src.services.auth_service import claim_guest_sessions
+    from src.services.database import init_db
+
+    init_db()
+    return claim_guest_sessions(user_id, session_ids)
+
+
+def start_ui_kakao_oauth(*, redirect_uri: str, link_user_id: int | None = None) -> dict[str, str]:
+    from src.services.auth_service import create_kakao_authorize_state
+    from src.services.database import init_db
+
+    init_db()
+    return create_kakao_authorize_state(
+        redirect_uri=redirect_uri,
+        link_user_id=link_user_id,
+    )
+
+
+def complete_ui_kakao_callback(*, state: str, code: str | None = None, error: str | None = None) -> tuple[bool, str]:
+    from src.services.auth_service import complete_kakao_callback
+    from src.services.database import init_db
+
+    init_db()
+    return asyncio.run(complete_kakao_callback(state=state, code=code, error=error))
+
+
+def get_ui_kakao_status(state: str) -> dict:
+    from src.services.auth_service import get_kakao_login_status
+    from src.services.database import init_db
+
+    init_db()
+    return get_kakao_login_status(state)
+
+
+def unlink_ui_kakao_account(user_id: int) -> dict:
+    from src.services.auth_service import unlink_kakao_account
+    from src.services.database import init_db
+
+    init_db()
+    return unlink_kakao_account(user_id)
 
 
 def find_nearby_collection_points(
@@ -771,6 +942,7 @@ def ask(
     on_status=None,
     session_id: str | None = None,
     lang: str = "auto",
+    user_id: int | None = None,
 ) -> dict:
     from openai import APIConnectionError, AuthenticationError, RateLimitError
     from configs.settings import settings
@@ -838,6 +1010,7 @@ def ask(
                                 on_status=on_status,
                                 session_id=session_id,
                                 lang=target_lang,
+                                user_id=user_id,
                             )
                         )
         except (ConfigurationError, VectorStoreUnavailable) as error:
@@ -895,6 +1068,7 @@ def ask(
                 final_answer,
                 elapsed_ms=elapsed * 1000,
                 channel="vision" if image is not None else "chat",
+                user_id=user_id,
             )
         except Exception:
             LOGGER.exception("UI 채팅 턴 DB 저장 실패")
