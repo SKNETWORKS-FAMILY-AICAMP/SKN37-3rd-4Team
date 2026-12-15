@@ -30,6 +30,7 @@ sessions_table = Table(
     "sessions",
     metadata,
     Column("session_id", String(128), primary_key=True),
+    Column("user_id", Integer, nullable=True, index=True),
     Column("title", String(200), nullable=True),
     Column("region", String(128), nullable=True),
     Column("facility", String(128), nullable=True),
@@ -44,6 +45,7 @@ chat_logs_table = Table(
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("session_id", String(128), nullable=True, index=True),
+    Column("user_id", Integer, nullable=True, index=True),
     Column("query", Text, nullable=False),
     Column("region", String(128), nullable=True, index=True),
     Column("facility", String(128), nullable=True),
@@ -62,6 +64,7 @@ feedback_table = Table(
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("session_id", String(128), nullable=True, index=True),
+    Column("user_id", Integer, nullable=True, index=True),
     Column("query", Text, nullable=False),
     Column("answer_summary", Text, nullable=False, default=""),
     Column("rating", String(16), nullable=False, index=True),
@@ -91,6 +94,39 @@ collection_points_table = Table(
     Column("created_at", DateTime(timezone=True), nullable=False, index=True),
 )
 
+users_table = Table(
+    "users",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("provider", String(32), nullable=False, default="local", index=True),
+    Column("provider_user_id", String(128), nullable=True, index=True),
+    Column("email", String(256), nullable=True, index=True),
+    Column("password_hash", String(256), nullable=True),
+    Column("nickname", String(128), nullable=False, default=""),
+    Column("avatar_url", String(512), nullable=True),
+    Column("province", String(64), nullable=True),
+    Column("district", String(64), nullable=True),
+    Column("neighborhood", String(64), nullable=True),
+    Column("custom_space_name", String(256), nullable=True),
+    Column("custom_rules_json", Text, nullable=False, default="[]"),
+    Column("created_at", DateTime(timezone=True), nullable=False, index=True),
+    Column("updated_at", DateTime(timezone=True), nullable=False, index=True),
+)
+
+oauth_states_table = Table(
+    "oauth_states",
+    metadata,
+    Column("state", String(128), primary_key=True),
+    Column("provider", String(32), nullable=False, default="kakao"),
+    Column("status", String(32), nullable=False, default="pending"),
+    Column("user_id", Integer, nullable=True),
+    Column("access_token", Text, nullable=True),
+    Column("error_message", Text, nullable=True),
+    Column("redirect_uri", String(512), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False, index=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, index=True),
+)
+
 _engine_lock = Lock()
 _engines: dict[str, Engine] = {}
 _initialized_urls: set[str] = set()
@@ -114,8 +150,9 @@ def _ensure_missing_columns(engine: Engine) -> None:
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())
     migrations = {
-        "sessions": [("title", "VARCHAR(200)")],
-        "chat_logs": [("answer_json", "TEXT")],
+        "sessions": [("title", "VARCHAR(200)"), ("user_id", "INTEGER")],
+        "chat_logs": [("answer_json", "TEXT"), ("user_id", "INTEGER")],
+        "feedback": [("user_id", "INTEGER")],
     }
     with engine.begin() as conn:
         for table_name, columns in migrations.items():

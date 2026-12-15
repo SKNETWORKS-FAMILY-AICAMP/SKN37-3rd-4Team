@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     recycle_team_data_dir: str | None = None
     api_base_url: str | None = None
     kakao_rest_api_key: str = ""
+    kakao_client_secret: str = ""
+    kakao_redirect_uri: str | None = None
+    auth_jwt_secret: str = ""
+    auth_token_expire_minutes: int = 60 * 24 * 7
     public_data_api_key: str = ""
     collection_points_dir: str = "./data/raw/collection_points"
 

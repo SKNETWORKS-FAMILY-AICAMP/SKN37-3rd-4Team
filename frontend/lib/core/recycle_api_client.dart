@@ -18,6 +18,26 @@ class RecycleApiClient {
 
   final http.Client _client;
   final String baseUrl;
+  String? authToken;
+
+  Map<String, String> _headers([Map<String, String>? extra]) {
+    final headers = <String, String>{};
+    if (authToken != null && authToken!.trim().isNotEmpty) {
+      headers['Authorization'] = 'Bearer ${authToken!.trim()}';
+    }
+    if (extra != null) headers.addAll(extra);
+    return headers;
+  }
+
+  String _extractErrorDetail(http.Response resp, String fallback) {
+    try {
+      final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+      if (decoded is Map && decoded['detail'] != null) {
+        return decoded['detail'].toString();
+      }
+    } catch (_) {}
+    return '$fallback (${resp.statusCode})';
+  }
 
   Uri _uri(String path, [Map<String, String>? queryParams]) {
     final raw = Uri.parse('$baseUrl$path');
@@ -30,10 +50,44 @@ class RecycleApiClient {
     Map<String, String>? queryParams,
   ]) async {
     final resp = await _client
-        .get(_uri(path, queryParams))
+        .get(_uri(path, queryParams), headers: _headers())
         .timeout(const Duration(seconds: 15));
     if (resp.statusCode >= 400) {
-      throw Exception('GET $path 실패 (${resp.statusCode})');
+      throw Exception(_extractErrorDetail(resp, 'GET $path 실패'));
+    }
+    return jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> _postJson(
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    final resp = await _client
+        .post(
+          _uri(path),
+          headers: _headers({'Content-Type': 'application/json'}),
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (resp.statusCode >= 400) {
+      throw Exception(_extractErrorDetail(resp, 'POST $path 실패'));
+    }
+    return jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> _patchJson(
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    final resp = await _client
+        .patch(
+          _uri(path),
+          headers: _headers({'Content-Type': 'application/json'}),
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (resp.statusCode >= 400) {
+      throw Exception(_extractErrorDetail(resp, 'PATCH $path 실패'));
     }
     return jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
   }
@@ -169,8 +223,12 @@ class RecycleApiClient {
     List<Map<String, String>> history = const [],
   }) async* {
     final request = http.Request('POST', _uri('/chat/stream'))
-      ..headers['Content-Type'] = 'application/json'
-      ..headers['Accept'] = 'text/event-stream'
+      ..headers.addAll(
+        _headers({
+          'Content-Type': 'application/json',
+          'Accept': 'text/event-stream',
+        }),
+      )
       ..body = jsonEncode({
         'query': query,
         if (region != null && region.trim().isNotEmpty) 'region': region.trim(),
@@ -193,6 +251,7 @@ class RecycleApiClient {
     List<Map<String, String>> history = const [],
   }) async* {
     final req = http.MultipartRequest('POST', _uri('/chat/vision/stream'))
+      ..headers.addAll(_headers())
       ..fields['query'] = query
       ..fields['lang'] = lang;
     if (region != null && region.trim().isNotEmpty) {
@@ -222,7 +281,7 @@ class RecycleApiClient {
     final resp = await _client
         .post(
           _uri('/feedback'),
-          headers: {'Content-Type': 'application/json'},
+          headers: _headers({'Content-Type': 'application/json'}),
           body: jsonEncode({
             'query': query,
             'rating': rating,
@@ -264,7 +323,7 @@ class RecycleApiClient {
     final resp = await _client
         .patch(
           _uri('/sessions/$sessionId'),
-          headers: {'Content-Type': 'application/json'},
+          headers: _headers({'Content-Type': 'application/json'}),
           body: jsonEncode({'title': title}),
         )
         .timeout(const Duration(seconds: 10));
@@ -275,7 +334,7 @@ class RecycleApiClient {
 
   Future<void> deleteSession(String sessionId) async {
     final resp = await _client
-        .delete(_uri('/sessions/$sessionId'))
+        .delete(_uri('/sessions/$sessionId'), headers: _headers())
         .timeout(const Duration(seconds: 10));
     if (resp.statusCode >= 400) {
       throw Exception('세션 삭제 실패 (${resp.statusCode})');
@@ -294,7 +353,7 @@ class RecycleApiClient {
     final resp = await _client
         .post(
           _uri('/sessions/$sessionId/custom-rules'),
-          headers: {'Content-Type': 'application/json'},
+          headers: _headers({'Content-Type': 'application/json'}),
           body: jsonEncode({
             if (spaceName != null && spaceName.trim().isNotEmpty) 'space_name': spaceName.trim(),
             'raw_text': rawText,
@@ -308,7 +367,68 @@ class RecycleApiClient {
   }
 
   Future<void> clearCustomRules(String sessionId) async {
-    await _client.delete(_uri('/sessions/$sessionId/custom-rules')).timeout(const Duration(seconds: 10));
+    await _client
+        .delete(_uri('/sessions/$sessionId/custom-rules'), headers: _headers())
+        .timeout(const Duration(seconds: 10));
+  }
+
+  Future<AuthTokenResult> registerLocal({
+    required String email,
+    required String password,
+    String nickname = '',
+  }) async {
+    final data = await _postJson('/auth/register', {
+      'email': email.trim(),
+      'password': password,
+      'nickname': nickname.trim(),
+    });
+    return AuthTokenResult.fromJson(data);
+  }
+
+  Future<AuthTokenResult> loginLocal({
+    required String email,
+    required String password,
+  }) async {
+    final data = await _postJson('/auth/login', {
+      'email': email.trim(),
+      'password': password,
+    });
+    return AuthTokenResult.fromJson(data);
+  }
+
+  Future<AuthUser> fetchCurrentUser() async {
+    return AuthUser.fromJson(await _getJson('/auth/me'));
+  }
+
+  Future<AuthUser> updateUserPreferences({
+    String? nickname,
+    String? province,
+    String? district,
+    String? neighborhood,
+    String? customSpaceName,
+    List<String>? customRules,
+  }) async {
+    final body = <String, dynamic>{};
+    if (nickname != null) body['nickname'] = nickname;
+    if (province != null) body['province'] = province;
+    if (district != null) body['district'] = district;
+    if (neighborhood != null) body['neighborhood'] = neighborhood;
+    if (customSpaceName != null) body['custom_space_name'] = customSpaceName;
+    if (customRules != null) body['custom_rules'] = customRules;
+    return AuthUser.fromJson(await _patchJson('/auth/me/preferences', body));
+  }
+
+  Future<int> claimGuestSessions(List<String> sessionIds) async {
+    final data = await _postJson('/auth/sessions/claim', {'session_ids': sessionIds});
+    return (data['claimed_count'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<KakaoLoginStartResult> startKakaoLogin() async {
+    return KakaoLoginStartResult.fromJson(await _postJson('/auth/kakao/start', const {}));
+  }
+
+  Future<KakaoLoginStatusResult> checkKakaoLoginStatus(String state) async {
+    return KakaoLoginStatusResult.fromJson(await _getJson('/auth/kakao/status/$state'));
   }
 
   Future<NearbyCollectionResult> fetchNearbyCollectionPoints({

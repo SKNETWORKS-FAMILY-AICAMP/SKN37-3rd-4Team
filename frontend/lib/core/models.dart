@@ -560,3 +560,123 @@ class ReverseGeocodeResult {
   final int? distanceM;
   final String message;
 }
+
+class AuthUser {
+  const AuthUser({
+    required this.id,
+    required this.provider,
+    required this.nickname,
+    this.email,
+    this.avatarUrl,
+    this.province,
+    this.district,
+    this.neighborhood,
+    this.customSpaceName,
+    this.customRules = const [],
+  });
+
+  factory AuthUser.fromJson(Map<String, dynamic> json) {
+    return AuthUser(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      provider: (json['provider'] ?? 'local').toString(),
+      email: json['email']?.toString(),
+      nickname: (json['nickname'] ?? '').toString(),
+      avatarUrl: json['avatar_url']?.toString(),
+      province: json['province']?.toString(),
+      district: json['district']?.toString(),
+      neighborhood: json['neighborhood']?.toString(),
+      customSpaceName: json['custom_space_name']?.toString(),
+      customRules: ((json['custom_rules'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+    );
+  }
+
+  final int id;
+  final String provider;
+  final String? email;
+  final String nickname;
+  final String? avatarUrl;
+  final String? province;
+  final String? district;
+  final String? neighborhood;
+  final String? customSpaceName;
+  final List<String> customRules;
+
+  bool get hasSavedRegion =>
+      (province ?? '').trim().isNotEmpty && (district ?? '').trim().isNotEmpty;
+
+  RegionSelection toRegionSelection() {
+    return RegionSelection(
+      province: (province ?? '').trim(),
+      district: (district ?? '').trim(),
+      neighborhood: (neighborhood ?? '').trim(),
+    );
+  }
+}
+
+class AuthTokenResult {
+  const AuthTokenResult({
+    required this.accessToken,
+    required this.user,
+  });
+
+  factory AuthTokenResult.fromJson(Map<String, dynamic> json) {
+    return AuthTokenResult(
+      accessToken: (json['access_token'] ?? '').toString(),
+      user: AuthUser.fromJson(Map<String, dynamic>.from(json['user'] as Map)),
+    );
+  }
+
+  final String accessToken;
+  final AuthUser user;
+}
+
+class KakaoLoginStartResult {
+  const KakaoLoginStartResult({
+    required this.state,
+    required this.authorizeUrl,
+    required this.redirectUri,
+  });
+
+  factory KakaoLoginStartResult.fromJson(Map<String, dynamic> json) {
+    return KakaoLoginStartResult(
+      state: (json['state'] ?? '').toString(),
+      authorizeUrl: (json['authorize_url'] ?? '').toString(),
+      redirectUri: (json['redirect_uri'] ?? '').toString(),
+    );
+  }
+
+  final String state;
+  final String authorizeUrl;
+  final String redirectUri;
+}
+
+class KakaoLoginStatusResult {
+  const KakaoLoginStatusResult({
+    required this.state,
+    required this.status,
+    this.accessToken,
+    this.user,
+    this.errorMessage,
+  });
+
+  factory KakaoLoginStatusResult.fromJson(Map<String, dynamic> json) {
+    final rawUser = json['user'];
+    return KakaoLoginStatusResult(
+      state: (json['state'] ?? '').toString(),
+      status: (json['status'] ?? 'pending').toString(),
+      accessToken: json['access_token']?.toString(),
+      user: rawUser is Map
+          ? AuthUser.fromJson(Map<String, dynamic>.from(rawUser))
+          : null,
+      errorMessage: json['error_message']?.toString(),
+    );
+  }
+
+  final String state;
+  final String status;
+  final String? accessToken;
+  final AuthUser? user;
+  final String? errorMessage;
+}

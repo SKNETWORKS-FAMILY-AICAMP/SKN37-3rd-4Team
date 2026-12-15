@@ -1,0 +1,333 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/app_theme.dart';
+import '../../core/auth_controller.dart';
+import '../../core/recycle_api_client.dart';
+
+Future<void> showAuthSheet(
+  BuildContext context, {
+  required AuthController authController,
+  required RegionSelection currentRegion,
+  String? currentSessionId,
+  ValueChanged<RegionSelection>? onApplyRegion,
+}) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (ctx) => _AuthSheetContent(
+      authController: authController,
+      currentRegion: currentRegion,
+      currentSessionId: currentSessionId,
+      onApplyRegion: onApplyRegion,
+    ),
+  );
+}
+
+class _AuthSheetContent extends StatefulWidget {
+  const _AuthSheetContent({
+    required this.authController,
+    required this.currentRegion,
+    this.currentSessionId,
+    this.onApplyRegion,
+  });
+
+  final AuthController authController;
+  final RegionSelection currentRegion;
+  final String? currentSessionId;
+  final ValueChanged<RegionSelection>? onApplyRegion;
+
+  @override
+  State<_AuthSheetContent> createState() => _AuthSheetContentState();
+}
+
+class _AuthSheetContentState extends State<_AuthSheetContent> {
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _nicknameController = TextEditingController();
+
+  bool _isRegisterMode = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    _nicknameController.dispose();
+    super.dispose();
+  }
+
+  void _syncRegionAfterLogin(AuthUser loggedInUser) {
+    if (loggedInUser.hasSavedRegion) {
+      widget.onApplyRegion?.call(loggedInUser.toRegionSelection());
+    } else if (widget.currentRegion.district.isNotEmpty) {
+      widget.authController.syncRegion(widget.currentRegion);
+    }
+  }
+
+  Future<void> _submitLocalAuth() async {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    final nickname = _nicknameController.text.trim();
+    if (email.isEmpty || password.isEmpty) {
+      setState(() => _error = '이메일과 비밀번호를 입력해 주세요.');
+      return;
+    }
+
+    setState(() => _error = null);
+    try {
+      final user = _isRegisterMode
+          ? await widget.authController.register(
+              email: email,
+              password: password,
+              nickname: nickname,
+              guestSessionId: widget.currentSessionId,
+            )
+          : await widget.authController.login(
+              email: email,
+              password: password,
+              guestSessionId: widget.currentSessionId,
+            );
+      if (!mounted) return;
+      _syncRegionAfterLogin(user);
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> _startKakao() async {
+    setState(() => _error = null);
+    try {
+      final user = await widget.authController.loginWithKakao(
+        guestSessionId: widget.currentSessionId,
+      );
+      if (!mounted || user == null) return;
+      _syncRegionAfterLogin(user);
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.authController,
+      builder: (context, _) {
+        final user = widget.authController.user;
+        final busy = widget.authController.busy;
+        final waitingKakao = widget.authController.kakaoPendingState != null;
+
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            4,
+            20,
+            MediaQuery.of(context).viewInsets.bottom + 24,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: user != null
+                  ? _buildLoggedInView(user, busy)
+                  : _buildGuestAuthView(busy, waitingKakao),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  List<Widget> _buildLoggedInView(AuthUser user, bool busy) {
+    final regionLabel = user.hasSavedRegion
+        ? '${user.province} ${user.district} ${user.neighborhood ?? ''}'.trim()
+        : '미설정';
+    final rulesCount = user.customRules.length;
+
+    return [
+      Text(
+        user.provider == 'kakao' ? '💛 카카오 로그인 계정' : '👤 내 계정',
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+      ),
+      const SizedBox(height: 12),
+      Card(
+        color: AppColors.surfaceMint,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                user.nickname.isNotEmpty ? user.nickname : '사용자 #${user.id}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+              if (user.email != null && user.email!.isNotEmpty)
+                Text(user.email!, style: const TextStyle(color: Colors.black54)),
+              const Divider(height: 18),
+              Text('📍 저장된 동네: $regionLabel'),
+              const SizedBox(height: 4),
+              Text(
+                '🏠 공간 커스텀 규칙: ${user.customSpaceName ?? '미설정'} ($rulesCount개)',
+              ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      if (widget.currentRegion.district.isNotEmpty)
+        OutlinedButton.icon(
+          onPressed: busy
+              ? null
+              : () async {
+                  await widget.authController.syncRegion(widget.currentRegion);
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('현재 선택된 동네를 계정에 저장했습니다.')),
+                  );
+                },
+          icon: const Icon(Icons.sync, size: 18),
+          label: const Text('현재 동네 설정을 내 계정에 저장'),
+        ),
+      const SizedBox(height: 8),
+      FilledButton.tonal(
+        onPressed: () async {
+          await widget.authController.logout();
+          if (!mounted) return;
+          Navigator.of(context).pop();
+        },
+        child: const Text('로그아웃'),
+      ),
+    ];
+  }
+
+  List<Widget> _buildGuestAuthView(bool busy, bool waitingKakao) {
+    return [
+      Text(
+        _isRegisterMode ? '📝 이메일 회원가입' : '🔐 로그인 · 계정 연동',
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+      ),
+      const SizedBox(height: 6),
+      const Text(
+        '로그인하면 내 동네 · 대화 기록 · 아파트 커스텀 규칙이 웹과 휴대폰에서 동기화됩니다.',
+        style: TextStyle(fontSize: 12, color: Colors.black54),
+      ),
+      const SizedBox(height: 14),
+      if (waitingKakao) ...[
+        Card(
+          color: const Color(0xFFFFFBEB),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 10),
+                const Text(
+                  '브라우저에서 카카오 로그인을 완료해 주세요...',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: widget.authController.cancelKakaoLogin,
+                  child: const Text('취소'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ] else
+        FilledButton.icon(
+          onPressed: busy ? null : _startKakao,
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFFFEE500),
+            foregroundColor: const Color(0xFF191919),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+          ),
+          icon: const Icon(Icons.chat_bubble, size: 18),
+          label: const Text(
+            '카카오 로그인',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+      const SizedBox(height: 14),
+      const Row(
+        children: [
+          Expanded(child: Divider()),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8),
+            child: Text('또는 이메일로 계속하기', style: TextStyle(fontSize: 11, color: Colors.black54)),
+          ),
+          Expanded(child: Divider()),
+        ],
+      ),
+      const SizedBox(height: 12),
+      if (_isRegisterMode) ...[
+        TextField(
+          controller: _nicknameController,
+          enabled: !busy,
+          decoration: const InputDecoration(
+            isDense: true,
+            border: OutlineInputBorder(),
+            labelText: '닉네임 (선택)',
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
+      TextField(
+        controller: _emailController,
+        enabled: !busy,
+        keyboardType: TextInputType.emailAddress,
+        decoration: const InputDecoration(
+          isDense: true,
+          border: OutlineInputBorder(),
+          labelText: '이메일',
+        ),
+      ),
+      const SizedBox(height: 10),
+      TextField(
+        controller: _passwordController,
+        enabled: !busy,
+        obscureText: true,
+        onSubmitted: (_) => _submitLocalAuth(),
+        decoration: InputDecoration(
+          isDense: true,
+          border: const OutlineInputBorder(),
+          labelText: _isRegisterMode ? '비밀번호 (6자 이상)' : '비밀번호',
+        ),
+      ),
+      if (_error != null) ...[
+        const SizedBox(height: 8),
+        Text(
+          _error!,
+          style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+        ),
+      ],
+      const SizedBox(height: 12),
+      FilledButton(
+        onPressed: busy ? null : _submitLocalAuth,
+        child: Text(_isRegisterMode ? '회원가입 완료' : '이메일로 로그인'),
+      ),
+      const SizedBox(height: 6),
+      TextButton(
+        onPressed: busy
+            ? null
+            : () => setState(() {
+                  _isRegisterMode = !_isRegisterMode;
+                  _error = null;
+                }),
+        child: Text(
+          _isRegisterMode ? '이미 계정이 있나요? 로그인하기' : '계정이 없나요? 이메일로 회원가입',
+        ),
+      ),
+      const Center(
+        child: Text(
+          '게스트 모드로도 로그인 없이 바로 이용할 수 있습니다.',
+          style: TextStyle(fontSize: 11, color: Colors.black45),
+        ),
+      ),
+    ];
+  }
+}

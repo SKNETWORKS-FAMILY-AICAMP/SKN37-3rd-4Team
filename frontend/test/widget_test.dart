@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:recycle_all_app/core/auth_controller.dart';
 import 'package:recycle_all_app/core/location_service.dart';
 import 'package:recycle_all_app/core/recycle_api_client.dart';
 import 'package:recycle_all_app/features/easter_eggs/easter_egg.dart';
@@ -299,5 +300,96 @@ void main() {
 
     expect(selectedSource, PhotoSourceOption.camera);
     expect(find.text('사진만 보내기'), findsOneWidget);
+  });
+
+  testWidgets('Auth sheet supports email login and Kakao OAuth login with region sync', (tester) async {
+    String? lastAuthHeader;
+    String? openedKakaoUrl;
+
+    http.Response jsonOk(String body, [int status = 200]) => http.Response.bytes(
+          utf8.encode(body),
+          status,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
+
+    final mockClient = MockClient((request) async {
+      final path = request.url.path;
+      if (request.headers['Authorization'] != null) {
+        lastAuthHeader = request.headers['Authorization'];
+      }
+      if (path.endsWith('/health')) return jsonOk('{"status":"ok"}');
+      if (path.endsWith('/ready')) {
+        return jsonOk(
+          '{"status":"ready","checks":{"database":{"ok":true},"chroma":{"ok":true,"doc_count":1403}}}',
+        );
+      }
+      if (path.endsWith('/auth/login')) {
+        return jsonOk(
+          '{"access_token":"jwt-email-token","token_type":"bearer","user":{"id":1,"provider":"local","email":"user@test.com","nickname":"재현","province":"서울특별시","district":"서초구","neighborhood":"서초동","custom_space_name":"우리집","custom_rules":["수요일 배출"]}}',
+        );
+      }
+      if (path.endsWith('/auth/sessions/claim')) {
+        return jsonOk('{"claimed_count":1}');
+      }
+      if (path.endsWith('/auth/kakao/start')) {
+        return jsonOk(
+          '{"state":"kakao-state-1","authorize_url":"https://kauth.kakao.com/oauth/authorize?client_id=abc","redirect_uri":"http://localhost:8000/api/v1/auth/kakao/callback"}',
+        );
+      }
+      if (path.endsWith('/auth/kakao/status/kakao-state-1')) {
+        return jsonOk(
+          '{"state":"kakao-state-1","status":"completed","access_token":"jwt-kakao-token","token_type":"bearer","user":{"id":2,"provider":"kakao","nickname":"카카오유저","province":"서울특별시","district":"강남구","neighborhood":"역삼동","custom_rules":[]}}',
+        );
+      }
+      if (path.endsWith('/schedule')) {
+        return jsonOk(
+          '{"region":"서울특별시 서초구","date_label":"12월 15일(화)","any_known":true,"needs_neighborhood":false,"categories":[],"non_collection_days":[],"departments":[],"source":"생활쓰레기배출정보"}',
+        );
+      }
+      return jsonOk('{}', 404);
+    });
+
+    final api = RecycleApiClient(client: mockClient, baseUrl: 'http://localhost:8000/api/v1');
+    final authCtrl = AuthController(
+      apiClient: api,
+      enablePersistence: false,
+      urlOpener: (uri) async {
+        openedKakaoUrl = uri.toString();
+        return true;
+      },
+    );
+
+    await tester.pumpWidget(RecycleAllApp(apiClient: api, authController: authCtrl));
+    await tester.pumpAndSettle();
+
+    expect(find.text('로그인'), findsOneWidget);
+    await tester.tap(find.text('로그인'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('카카오 로그인'), findsOneWidget);
+    expect(find.text('이메일로 로그인'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextField, '이메일'), 'user@test.com');
+    await tester.enterText(find.widgetWithText(TextField, '비밀번호'), 'pass1234');
+    await tester.tap(find.text('이메일로 로그인'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('재현'), findsOneWidget);
+    expect(find.text('서초동'), findsOneWidget);
+    expect(lastAuthHeader, 'Bearer jwt-email-token');
+
+    await tester.tap(find.widgetWithText(ActionChip, '재현'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('로그아웃'));
+    await tester.pumpAndSettle();
+    expect(find.text('로그인'), findsOneWidget);
+
+    await tester.tap(find.text('로그인'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('카카오 로그인'));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    expect(openedKakaoUrl, contains('kauth.kakao.com/oauth/authorize'));
+    expect(find.text('카카오유저'), findsOneWidget);
   });
 }
