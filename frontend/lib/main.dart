@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/app_theme.dart';
@@ -13,7 +14,11 @@ import 'features/performance/performance_page.dart';
 import 'features/search/search_page.dart';
 import 'shared/region_picker_sheet.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+  ]);
   runApp(RecycleAllApp());
 }
 
