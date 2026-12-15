@@ -61,7 +61,8 @@ class AuthController extends ChangeNotifier {
     initializing = true;
     _notifyIfAlive();
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await SharedPreferences.getInstance()
+          .timeout(const Duration(seconds: 2));
       final savedToken = prefs.getString(_prefsTokenKey);
       if (savedToken != null && savedToken.trim().isNotEmpty) {
         apiClient.authToken = savedToken.trim();

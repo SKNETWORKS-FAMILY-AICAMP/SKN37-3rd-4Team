@@ -5,6 +5,7 @@ import 'core/auth_controller.dart';
 import 'core/location_service.dart';
 import 'core/recycle_api_client.dart';
 import 'features/auth/auth_sheet.dart';
+import 'features/auth/welcome_gate_page.dart';
 import 'features/easter_eggs/easter_egg.dart';
 import 'features/home/chat_section.dart';
 import 'features/home/home_schedule_card.dart';
@@ -23,12 +24,14 @@ class RecycleAllApp extends StatelessWidget {
     this.locationFetcher,
     this.photoPicker,
     this.authController,
+    this.initialGuestMode = false,
   }) : apiClient = apiClient ?? RecycleApiClient();
 
   final RecycleApiClient apiClient;
   final GpsLocationFetcher? locationFetcher;
   final PhotoPickerHandler? photoPicker;
   final AuthController? authController;
+  final bool initialGuestMode;
 
   @override
   Widget build(BuildContext context) {
@@ -36,12 +39,84 @@ class RecycleAllApp extends StatelessWidget {
       title: 'Re:Cycle All',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
-      home: MainShellPage(
+      home: _AppEntryShell(
         apiClient: apiClient,
         locationFetcher: locationFetcher,
         photoPicker: photoPicker,
         authController: authController,
+        initialGuestMode: initialGuestMode,
       ),
+    );
+  }
+}
+
+class _AppEntryShell extends StatefulWidget {
+  const _AppEntryShell({
+    required this.apiClient,
+    this.locationFetcher,
+    this.photoPicker,
+    this.authController,
+    this.initialGuestMode = false,
+  });
+
+  final RecycleApiClient apiClient;
+  final GpsLocationFetcher? locationFetcher;
+  final PhotoPickerHandler? photoPicker;
+  final AuthController? authController;
+  final bool initialGuestMode;
+
+  @override
+  State<_AppEntryShell> createState() => _AppEntryShellState();
+}
+
+class _AppEntryShellState extends State<_AppEntryShell> {
+  late final AuthController _authController;
+  late final bool _ownsAuthController;
+  late bool _enteredAsGuest;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsAuthController = widget.authController == null;
+    _authController =
+        widget.authController ?? AuthController(apiClient: widget.apiClient);
+    _enteredAsGuest = widget.initialGuestMode;
+    _authController.init();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsAuthController) {
+      _authController.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _authController,
+      builder: (context, _) {
+        if (_authController.initializing && !_enteredAsGuest) {
+          return const Scaffold(
+            backgroundColor: AppColors.surfaceMint,
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (!_authController.isLoggedIn && !_enteredAsGuest) {
+          return WelcomeGatePage(
+            authController: _authController,
+            onContinueAsGuest: () => setState(() => _enteredAsGuest = true),
+          );
+        }
+        return MainShellPage(
+          apiClient: widget.apiClient,
+          locationFetcher: widget.locationFetcher,
+          photoPicker: widget.photoPicker,
+          authController: _authController,
+          onLoggedOut: () => setState(() => _enteredAsGuest = false),
+        );
+      },
     );
   }
 }
@@ -50,15 +125,17 @@ class MainShellPage extends StatefulWidget {
   const MainShellPage({
     super.key,
     required this.apiClient,
+    required this.authController,
     this.locationFetcher,
     this.photoPicker,
-    this.authController,
+    this.onLoggedOut,
   });
 
   final RecycleApiClient apiClient;
+  final AuthController authController;
   final GpsLocationFetcher? locationFetcher;
   final PhotoPickerHandler? photoPicker;
-  final AuthController? authController;
+  final VoidCallback? onLoggedOut;
 
   @override
   State<MainShellPage> createState() => _MainShellPageState();
@@ -73,34 +150,16 @@ class _MainShellPageState extends State<MainShellPage> {
   int _logoTapCount = 0;
   final List<double> _clientLatencies = [];
   int _clientFallbacks = 0;
-  late final AuthController _authController;
-  late final bool _ownsAuthController;
   String? _activeSessionId;
 
   @override
   void initState() {
     super.initState();
-    _ownsAuthController = widget.authController == null;
-    _authController = widget.authController ?? AuthController(apiClient: widget.apiClient);
+    final user = widget.authController.user;
+    if (user != null && user.hasSavedRegion) {
+      _region = user.toRegionSelection();
+    }
     _refreshHealth();
-    _initAuth();
-  }
-
-  @override
-  void dispose() {
-    if (_ownsAuthController) {
-      _authController.dispose();
-    }
-    super.dispose();
-  }
-
-  Future<void> _initAuth() async {
-    await _authController.init();
-    if (!mounted) return;
-    final user = _authController.user;
-    if (user != null && user.hasSavedRegion && _region.district.isEmpty) {
-      setState(() => _region = user.toRegionSelection());
-    }
   }
 
   Future<void> _refreshHealth() async {
@@ -122,8 +181,8 @@ class _MainShellPageState extends State<MainShellPage> {
     );
     if (picked != null && mounted) {
       setState(() => _region = picked);
-      if (_authController.isLoggedIn) {
-        await _authController.syncRegion(picked);
+      if (widget.authController.isLoggedIn) {
+        await widget.authController.syncRegion(picked);
       }
     }
   }
@@ -131,13 +190,14 @@ class _MainShellPageState extends State<MainShellPage> {
   Future<void> _openAuthSheet() async {
     await showAuthSheet(
       context,
-      authController: _authController,
+      authController: widget.authController,
       currentRegion: _region,
       currentSessionId: _activeSessionId,
       onApplyRegion: (synced) {
         if (!mounted) return;
         setState(() => _region = synced);
       },
+      onLoggedOut: widget.onLoggedOut,
     );
   }
 
@@ -167,9 +227,9 @@ class _MainShellPageState extends State<MainShellPage> {
         ),
         actions: [
           ListenableBuilder(
-            listenable: _authController,
+            listenable: widget.authController,
             builder: (context, _) {
-              final user = _authController.user;
+              final user = widget.authController.user;
               final label = user == null
                   ? '로그인'
                   : (user.nickname.isNotEmpty ? user.nickname : '내 계정');
@@ -279,7 +339,7 @@ class _MainShellPageState extends State<MainShellPage> {
                             region: _region,
                             photoPicker: widget.photoPicker,
                             onSessionIdChanged: (sid) => _activeSessionId = sid,
-                            onRulesUpdated: _authController.refreshProfile,
+                            onRulesUpdated: widget.authController.refreshProfile,
                             onSirenTriggered: () => setState(() => _sirenActive = true),
                             onMeasuredTurn: (sec, fallback) {
                               setState(() {

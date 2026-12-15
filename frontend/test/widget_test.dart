@@ -10,8 +10,13 @@ import 'package:recycle_all_app/core/recycle_api_client.dart';
 import 'package:recycle_all_app/features/easter_eggs/easter_egg.dart';
 import 'package:recycle_all_app/features/home/chat_section.dart';
 import 'package:recycle_all_app/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   test('RecycleApiClient parses health, schedule, nearby points, and SSE chat stream', () async {
     final mockClient = MockClient.streaming((request, bodyStream) async {
       final path = request.url.path;
@@ -143,7 +148,7 @@ void main() {
     });
 
     final api = RecycleApiClient(client: mockClient, baseUrl: 'http://localhost:8000/api/v1');
-    await tester.pumpWidget(RecycleAllApp(apiClient: api));
+    await tester.pumpWidget(RecycleAllApp(apiClient: api, initialGuestMode: true));
     await tester.pumpAndSettle();
 
     expect(find.text('♻ Re:Cycle All'), findsOneWidget);
@@ -222,6 +227,7 @@ void main() {
     await tester.pumpWidget(
       RecycleAllApp(
         apiClient: api,
+        initialGuestMode: true,
         locationFetcher: () async => const GpsCoordinates(lat: 37.6137, lng: 127.0626),
       ),
     );
@@ -280,6 +286,7 @@ void main() {
     await tester.pumpWidget(
       RecycleAllApp(
         apiClient: api,
+        initialGuestMode: true,
         photoPicker: (source) async {
           selectedSource = source;
           return PickedPhotoData(bytes: samplePng, name: 'camera_shot.png');
@@ -377,6 +384,14 @@ void main() {
     await tester.pumpWidget(RecycleAllApp(apiClient: api, authController: authCtrl));
     await tester.pumpAndSettle();
 
+    // 첫 진입 화면(WelcomeGatePage): 카카오 / 이메일 / 게스트 선택
+    expect(find.text('카카오로 시작하기'), findsOneWidget);
+    expect(find.text('이메일로 로그인 / 회원가입'), findsOneWidget);
+    expect(find.text('게스트로 사용하기'), findsOneWidget);
+
+    await tester.tap(find.text('게스트로 사용하기'));
+    await tester.pumpAndSettle();
+
     expect(find.text('로그인'), findsOneWidget);
     await tester.tap(find.text('로그인'));
     await tester.pumpAndSettle();
@@ -408,11 +423,10 @@ void main() {
 
     await tester.tap(find.text('로그아웃'));
     await tester.pumpAndSettle();
-    expect(find.text('로그인'), findsOneWidget);
 
-    await tester.tap(find.text('로그인'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('카카오 로그인'));
+    // 로그아웃 시 첫 진입 화면으로 복귀 후, 첫 화면에서 바로 카카오 로그인 가능
+    expect(find.text('카카오로 시작하기'), findsOneWidget);
+    await tester.tap(find.text('카카오로 시작하기'));
     await tester.pumpAndSettle(const Duration(seconds: 2));
 
     expect(openedKakaoUrl, contains('kauth.kakao.com/oauth/authorize'));

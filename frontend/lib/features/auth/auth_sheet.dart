@@ -10,6 +10,7 @@ Future<void> showAuthSheet(
   required RegionSelection currentRegion,
   String? currentSessionId,
   ValueChanged<RegionSelection>? onApplyRegion,
+  VoidCallback? onLoggedOut,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -20,6 +21,7 @@ Future<void> showAuthSheet(
       currentRegion: currentRegion,
       currentSessionId: currentSessionId,
       onApplyRegion: onApplyRegion,
+      onLoggedOut: onLoggedOut,
     ),
   );
 }
@@ -30,12 +32,14 @@ class _AuthSheetContent extends StatefulWidget {
     required this.currentRegion,
     this.currentSessionId,
     this.onApplyRegion,
+    this.onLoggedOut,
   });
 
   final AuthController authController;
   final RegionSelection currentRegion;
   final String? currentSessionId;
   final ValueChanged<RegionSelection>? onApplyRegion;
+  final VoidCallback? onLoggedOut;
 
   @override
   State<_AuthSheetContent> createState() => _AuthSheetContentState();
@@ -287,6 +291,7 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
           await widget.authController.logout();
           if (!mounted) return;
           Navigator.of(context).pop();
+          widget.onLoggedOut?.call();
         },
         child: const Text('로그아웃'),
       ),
