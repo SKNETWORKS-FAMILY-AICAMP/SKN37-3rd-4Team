@@ -4,6 +4,7 @@
 .env
 .env.*
 !.env.example
+data/.jwt_secret
 
 # ==========================================
 # 2. Python / 가상환경 / 빌드 산출물
