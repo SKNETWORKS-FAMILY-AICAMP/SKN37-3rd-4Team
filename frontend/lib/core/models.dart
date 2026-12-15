@@ -566,6 +566,8 @@ class AuthUser {
     required this.id,
     required this.provider,
     required this.nickname,
+    this.kakaoLinked = false,
+    this.hasPassword = false,
     this.email,
     this.avatarUrl,
     this.province,
@@ -576,9 +578,12 @@ class AuthUser {
   });
 
   factory AuthUser.fromJson(Map<String, dynamic> json) {
+    final provider = (json['provider'] ?? 'local').toString();
     return AuthUser(
       id: (json['id'] as num?)?.toInt() ?? 0,
-      provider: (json['provider'] ?? 'local').toString(),
+      provider: provider,
+      kakaoLinked: json['kakao_linked'] == true || provider == 'kakao',
+      hasPassword: json['has_password'] == true || provider == 'local',
       email: json['email']?.toString(),
       nickname: (json['nickname'] ?? '').toString(),
       avatarUrl: json['avatar_url']?.toString(),
@@ -594,6 +599,8 @@ class AuthUser {
 
   final int id;
   final String provider;
+  final bool kakaoLinked;
+  final bool hasPassword;
   final String? email;
   final String nickname;
   final String? avatarUrl;

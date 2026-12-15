@@ -197,3 +197,131 @@ def test_kakao_oauth_start_callback_and_polling(monkeypatch) -> None:
     )
     assert me_resp.status_code == 200
     assert me_resp.json()["nickname"] == "환경지킴이"
+    assert me_resp.json()["kakao_linked"] is True
+    assert me_resp.json()["has_password"] is False
+
+    # 비밀번호 없는 카카오 전용 계정은 연동 해제 불가
+    assert (
+        client.delete(
+            "/api/v1/auth/kakao/link",
+            headers={"Authorization": f"Bearer {done_body['access_token']}"},
+        ).status_code
+        == 400
+    )
+
+
+def test_link_and_unlink_kakao_on_local_account(monkeypatch) -> None:
+    import src.services.auth_service as auth_svc
+
+    init_db()
+    monkeypatch.setattr(settings, "kakao_rest_api_key", "dummy-kakao-rest-key")
+    monkeypatch.setattr(settings, "kakao_client_secret", "")
+
+    link_kakao_id = int(uuid.uuid4().int % 900000000) + 100000000
+
+    class FakeResp:
+        def __init__(self, status_code: int, payload: dict) -> None:
+            self.status_code = status_code
+            self._payload = payload
+            self.text = str(payload)
+
+        @property
+        def is_success(self) -> bool:
+            return 200 <= self.status_code < 300
+
+        def json(self) -> dict:
+            return self._payload
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return None
+
+        async def post(self, url: str, **kwargs):
+            return FakeResp(200, {"access_token": "kakao-link-token"})
+
+        async def get(self, url: str, **kwargs):
+            return FakeResp(
+                200,
+                {
+                    "id": link_kakao_id,
+                    "kakao_account": {
+                        "email": "kakao_other@example.com",
+                        "profile": {"nickname": "카카오닉네임"},
+                    },
+                },
+            )
+
+    monkeypatch.setattr(auth_svc.httpx, "AsyncClient", FakeAsyncClient)
+
+    client = TestClient(app)
+    email = f"link_user_{uuid.uuid4().hex[:8]}@example.com"
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": "password123", "nickname": "로컬유저"},
+    )
+    assert reg.status_code == 201
+    token = reg.json()["access_token"]
+    user_id = reg.json()["user"]["id"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 동네 저장
+    client.patch(
+        "/api/v1/auth/me/preferences",
+        headers=headers,
+        json={"province": "서울특별시", "district": "마포구", "neighborhood": "서교동"},
+    )
+
+    # 카카오 계정 연동 시작 -> 콜백 -> 상태 확인
+    link_start = client.post("/api/v1/auth/kakao/link/start", headers=headers)
+    assert link_start.status_code == 200
+    link_state = link_start.json()["state"]
+
+    cb = client.get(
+        "/api/v1/auth/kakao/callback",
+        params={"state": link_state, "code": "code-1"},
+    )
+    assert cb.status_code == 200
+    assert "카카오 연동이 완료되었습니다" in cb.text
+
+    status_res = client.get(f"/api/v1/auth/kakao/status/{link_state}").json()
+    assert status_res["status"] == "completed"
+    assert status_res["user"]["id"] == user_id
+    assert status_res["user"]["kakao_linked"] is True
+    assert status_res["user"]["has_password"] is True
+    assert status_res["user"]["district"] == "마포구"
+
+    # 이후 카카오로 로그인해도 동일한 user_id와 저장된 동네 유지
+    kakao_login_state = client.post("/api/v1/auth/kakao/start").json()["state"]
+    client.get("/api/v1/auth/kakao/callback", params={"state": kakao_login_state, "code": "code-2"})
+    kakao_login_done = client.get(f"/api/v1/auth/kakao/status/{kakao_login_state}").json()
+    assert kakao_login_done["user"]["id"] == user_id
+    assert kakao_login_done["user"]["neighborhood"] == "서교동"
+
+    # 다른 이메일 계정이 이미 연동된 카카오 ID 중복 연동 시도 시 차단
+    other_reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": f"other_{uuid.uuid4().hex[:8]}@example.com",
+            "password": "password123",
+            "nickname": "다른유저",
+        },
+    ).json()
+    dup_state = client.post(
+        "/api/v1/auth/kakao/link/start",
+        headers={"Authorization": f"Bearer {other_reg['access_token']}"},
+    ).json()["state"]
+    dup_cb = client.get("/api/v1/auth/kakao/callback", params={"state": dup_state, "code": "code-3"})
+    assert "이미 다른 계정에 연동된 카카오 계정입니다" in dup_cb.text
+    assert client.get(f"/api/v1/auth/kakao/status/{dup_state}").json()["status"] == "error"
+
+    # 연동 해제
+    unlink_resp = client.delete("/api/v1/auth/kakao/link", headers=headers)
+    assert unlink_resp.status_code == 200
+    assert unlink_resp.json()["kakao_linked"] is False
+    assert unlink_resp.json()["has_password"] is True

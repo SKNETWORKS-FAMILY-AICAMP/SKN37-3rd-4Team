@@ -338,7 +338,22 @@ void main() {
       }
       if (path.endsWith('/auth/kakao/status/kakao-state-1')) {
         return jsonOk(
-          '{"state":"kakao-state-1","status":"completed","access_token":"jwt-kakao-token","token_type":"bearer","user":{"id":2,"provider":"kakao","nickname":"카카오유저","province":"서울특별시","district":"강남구","neighborhood":"역삼동","custom_rules":[]}}',
+          '{"state":"kakao-state-1","status":"completed","access_token":"jwt-kakao-token","token_type":"bearer","user":{"id":2,"provider":"kakao","kakao_linked":true,"has_password":false,"nickname":"카카오유저","province":"서울특별시","district":"강남구","neighborhood":"역삼동","custom_rules":[]}}',
+        );
+      }
+      if (path.endsWith('/auth/kakao/link/start')) {
+        return jsonOk(
+          '{"state":"kakao-link-state","authorize_url":"https://kauth.kakao.com/oauth/authorize?client_id=abc","redirect_uri":"http://localhost:8000/api/v1/auth/kakao/callback"}',
+        );
+      }
+      if (path.endsWith('/auth/kakao/status/kakao-link-state')) {
+        return jsonOk(
+          '{"state":"kakao-link-state","status":"completed","access_token":"jwt-email-linked","token_type":"bearer","user":{"id":1,"provider":"local","kakao_linked":true,"has_password":true,"email":"user@test.com","nickname":"재현","province":"서울특별시","district":"서초구","neighborhood":"서초동","custom_space_name":"우리집","custom_rules":["수요일 배출"]}}',
+        );
+      }
+      if (path.endsWith('/auth/kakao/link') && request.method == 'DELETE') {
+        return jsonOk(
+          '{"id":1,"provider":"local","kakao_linked":false,"has_password":true,"email":"user@test.com","nickname":"재현","province":"서울특별시","district":"서초구","neighborhood":"서초동","custom_space_name":"우리집","custom_rules":["수요일 배출"]}',
         );
       }
       if (path.endsWith('/schedule')) {
@@ -380,6 +395,17 @@ void main() {
 
     await tester.tap(find.widgetWithText(ActionChip, '재현'));
     await tester.pumpAndSettle();
+
+    // 이메일 계정에 카카오 계정 연동하기 -> 연동 해제 확인
+    expect(find.text('카카오 계정 연동하기'), findsOneWidget);
+    await tester.tap(find.text('카카오 계정 연동하기'));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(find.text('카카오 연동 해제'), findsOneWidget);
+
+    await tester.tap(find.text('카카오 연동 해제'));
+    await tester.pumpAndSettle();
+    expect(find.text('카카오 계정 연동하기'), findsOneWidget);
+
     await tester.tap(find.text('로그아웃'));
     await tester.pumpAndSettle();
     expect(find.text('로그인'), findsOneWidget);

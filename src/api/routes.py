@@ -74,6 +74,7 @@ from src.services.auth_service import (
     get_kakao_login_status,
     get_user_from_token,
     register_local_user,
+    unlink_kakao_account,
     update_user_preferences,
 )
 from src.services.catalog_service import (
@@ -1146,6 +1147,38 @@ async def kakao_start_endpoint(request: Request) -> KakaoStartResponse:
             detail=str(exc),
         ) from exc
     return KakaoStartResponse.model_validate(res)
+
+
+@router.post("/auth/kakao/link/start", response_model=KakaoStartResponse)
+async def kakao_link_start_endpoint(
+    request: Request,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> KakaoStartResponse:
+    init_db()
+    callback_url = str(request.url_for("kakao_callback_endpoint"))
+    try:
+        res = create_kakao_authorize_state(
+            redirect_uri=callback_url,
+            link_user_id=current_user["id"],
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    return KakaoStartResponse.model_validate(res)
+
+
+@router.delete("/auth/kakao/link", response_model=UserProfileResponse)
+async def kakao_unlink_endpoint(
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> UserProfileResponse:
+    init_db()
+    try:
+        updated = unlink_kakao_account(current_user["id"])
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return UserProfileResponse.model_validate(updated)
 
 
 @router.get("/auth/kakao/callback", name="kakao_callback_endpoint", response_class=HTMLResponse)

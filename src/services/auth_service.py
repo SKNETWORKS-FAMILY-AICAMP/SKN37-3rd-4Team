@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 import httpx
-from sqlalchemy import and_, delete, select
+from sqlalchemy import and_, delete, or_, select
 
 from configs.settings import settings
 from src.services.database import get_engine, oauth_states_table, sessions_table, users_table
@@ -152,9 +152,14 @@ def _row_to_user(row: Any) -> dict[str, Any]:
         raw_rules = json.loads(row.custom_rules_json or "[]")
     except json.JSONDecodeError:
         raw_rules = []
+    kakao_id = getattr(row, "kakao_id", None) or (
+        row.provider_user_id if row.provider == "kakao" else None
+    )
     return {
         "id": int(row.id),
         "provider": str(row.provider or "local"),
+        "kakao_linked": bool(kakao_id),
+        "has_password": bool(getattr(row, "password_hash", None)),
         "email": row.email,
         "nickname": str(row.nickname or ""),
         "avatar_url": row.avatar_url,
@@ -321,9 +326,12 @@ def _upsert_kakao_user(
     with engine.begin() as conn:
         existing = conn.execute(
             select(users_table).where(
-                and_(
-                    users_table.c.provider == "kakao",
-                    users_table.c.provider_user_id == kakao_id,
+                or_(
+                    users_table.c.kakao_id == kakao_id,
+                    and_(
+                        users_table.c.provider == "kakao",
+                        users_table.c.provider_user_id == kakao_id,
+                    ),
                 )
             )
         ).first()
@@ -332,6 +340,7 @@ def _upsert_kakao_user(
                 users_table.insert().values(
                     provider="kakao",
                     provider_user_id=kakao_id,
+                    kakao_id=kakao_id,
                     email=email,
                     password_hash=None,
                     nickname=nickname[:128] or f"카카오사용자_{kakao_id[-4:]}",
@@ -344,10 +353,10 @@ def _upsert_kakao_user(
             uid = int(res.inserted_primary_key[0])
         else:
             uid = int(existing.id)
-            updates: dict[str, Any] = {"updated_at": now}
-            if nickname:
+            updates: dict[str, Any] = {"updated_at": now, "kakao_id": kakao_id}
+            if nickname and (existing.provider == "kakao" or not existing.nickname):
                 updates["nickname"] = nickname[:128]
-            if email:
+            if email and not existing.email:
                 updates["email"] = email
             if avatar_url:
                 updates["avatar_url"] = avatar_url
@@ -356,7 +365,73 @@ def _upsert_kakao_user(
     return _row_to_user(row)
 
 
-def create_kakao_authorize_state(*, redirect_uri: str) -> dict[str, str]:
+def _link_kakao_to_existing_user(
+    *,
+    user_id: int,
+    kakao_id: str,
+    nickname: str,
+    avatar_url: str | None,
+) -> dict[str, Any]:
+    now = _now_utc()
+    engine = get_engine()
+    with engine.begin() as conn:
+        target = conn.execute(select(users_table).where(users_table.c.id == user_id)).first()
+        if target is None:
+            raise ValueError("연동 대상 계정을 찾을 수 없습니다.")
+
+        conflict = conn.execute(
+            select(users_table.c.id).where(
+                and_(
+                    users_table.c.id != user_id,
+                    or_(
+                        users_table.c.kakao_id == kakao_id,
+                        and_(
+                            users_table.c.provider == "kakao",
+                            users_table.c.provider_user_id == kakao_id,
+                        ),
+                    ),
+                )
+            )
+        ).first()
+        if conflict is not None:
+            raise ValueError("이미 다른 계정에 연동된 카카오 계정입니다.")
+
+        updates: dict[str, Any] = {
+            "kakao_id": kakao_id,
+            "updated_at": now,
+        }
+        if not target.nickname and nickname:
+            updates["nickname"] = nickname[:128]
+        if not target.avatar_url and avatar_url:
+            updates["avatar_url"] = avatar_url
+        conn.execute(users_table.update().where(users_table.c.id == user_id).values(**updates))
+        row = conn.execute(select(users_table).where(users_table.c.id == user_id)).first()
+    return _row_to_user(row)
+
+
+def unlink_kakao_account(user_id: int) -> dict[str, Any]:
+    now = _now_utc()
+    engine = get_engine()
+    with engine.begin() as conn:
+        target = conn.execute(select(users_table).where(users_table.c.id == user_id)).first()
+        if target is None:
+            raise ValueError("사용자를 찾을 수 없습니다.")
+        if not target.password_hash:
+            raise ValueError("이메일/비밀번호 로그인 수단이 없는 계정은 카카오 연동을 해제할 수 없습니다.")
+        updates: dict[str, Any] = {"kakao_id": None, "updated_at": now}
+        if target.provider == "kakao":
+            updates["provider"] = "local"
+            updates["provider_user_id"] = None
+        conn.execute(users_table.update().where(users_table.c.id == user_id).values(**updates))
+        row = conn.execute(select(users_table).where(users_table.c.id == user_id)).first()
+    return _row_to_user(row)
+
+
+def create_kakao_authorize_state(
+    *,
+    redirect_uri: str,
+    link_user_id: int | None = None,
+) -> dict[str, str]:
     client_id = (getattr(settings, "kakao_rest_api_key", "") or "").strip()
     if not client_id:
         raise ValueError(
@@ -380,6 +455,7 @@ def create_kakao_authorize_state(*, redirect_uri: str) -> dict[str, str]:
                 state=state,
                 provider="kakao",
                 status="pending",
+                link_user_id=link_user_id,
                 redirect_uri=effective_redirect,
                 expires_at=expires_at,
                 created_at=now,
@@ -516,13 +592,36 @@ async def complete_kakao_callback(
     )
     raw_email = str(kakao_account.get("email") or "").strip().lower() or None
 
-    user = _upsert_kakao_user(
-        kakao_id=kakao_id,
-        nickname=nickname,
-        email=raw_email,
-        avatar_url=str(avatar_url).strip() if avatar_url else None,
-    )
-    jwt_token = create_access_token(user_id=user["id"], provider="kakao")
+    link_user_id = getattr(state_row, "link_user_id", None)
+    clean_avatar = str(avatar_url).strip() if avatar_url else None
+    if link_user_id is not None:
+        try:
+            user = _link_kakao_to_existing_user(
+                user_id=int(link_user_id),
+                kakao_id=kakao_id,
+                nickname=nickname,
+                avatar_url=clean_avatar,
+            )
+        except ValueError as exc:
+            msg = str(exc)
+            with engine.begin() as conn:
+                conn.execute(
+                    oauth_states_table.update()
+                    .where(oauth_states_table.c.state == clean_state)
+                    .values(status="error", error_message=msg)
+                )
+            return False, msg
+        done_msg = f"{user['nickname']}님 계정에 카카오 연동이 완료되었습니다!"
+    else:
+        user = _upsert_kakao_user(
+            kakao_id=kakao_id,
+            nickname=nickname,
+            email=raw_email,
+            avatar_url=clean_avatar,
+        )
+        done_msg = f"{user['nickname']}님, 카카오 로그인이 완료되었습니다!"
+
+    jwt_token = create_access_token(user_id=user["id"], provider=user["provider"])
 
     with engine.begin() as conn:
         conn.execute(
@@ -535,7 +634,7 @@ async def complete_kakao_callback(
                 error_message=None,
             )
         )
-    return True, f"{user['nickname']}님, 카카오 로그인이 완료되었습니다!"
+    return True, done_msg
 
 
 def get_kakao_login_status(state: str) -> dict[str, Any]:

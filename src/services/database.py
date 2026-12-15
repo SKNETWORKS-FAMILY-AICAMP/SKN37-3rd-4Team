@@ -100,6 +100,7 @@ users_table = Table(
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("provider", String(32), nullable=False, default="local", index=True),
     Column("provider_user_id", String(128), nullable=True, index=True),
+    Column("kakao_id", String(128), nullable=True, index=True),
     Column("email", String(256), nullable=True, index=True),
     Column("password_hash", String(256), nullable=True),
     Column("nickname", String(128), nullable=False, default=""),
@@ -120,6 +121,7 @@ oauth_states_table = Table(
     Column("provider", String(32), nullable=False, default="kakao"),
     Column("status", String(32), nullable=False, default="pending"),
     Column("user_id", Integer, nullable=True),
+    Column("link_user_id", Integer, nullable=True),
     Column("access_token", Text, nullable=True),
     Column("error_message", Text, nullable=True),
     Column("redirect_uri", String(512), nullable=False),
@@ -153,6 +155,8 @@ def _ensure_missing_columns(engine: Engine) -> None:
         "sessions": [("title", "VARCHAR(200)"), ("user_id", "INTEGER")],
         "chat_logs": [("answer_json", "TEXT"), ("user_id", "INTEGER")],
         "feedback": [("user_id", "INTEGER")],
+        "users": [("kakao_id", "VARCHAR(128)")],
+        "oauth_states": [("link_user_id", "INTEGER")],
     }
     with engine.begin() as conn:
         for table_name, columns in migrations.items():

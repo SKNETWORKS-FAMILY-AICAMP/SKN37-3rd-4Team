@@ -46,6 +46,8 @@ class ClaimSessionsRequest(BaseModel):
 class UserProfileResponse(BaseModel):
     id: int
     provider: Literal["local", "kakao"] = "local"
+    kakao_linked: bool = False
+    has_password: bool = False
     email: str | None = None
     nickname: str = ""
     avatar_url: str | None = None

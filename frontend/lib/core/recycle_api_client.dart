@@ -427,6 +427,20 @@ class RecycleApiClient {
     return KakaoLoginStartResult.fromJson(await _postJson('/auth/kakao/start', const {}));
   }
 
+  Future<KakaoLoginStartResult> startKakaoLink() async {
+    return KakaoLoginStartResult.fromJson(await _postJson('/auth/kakao/link/start', const {}));
+  }
+
+  Future<AuthUser> unlinkKakaoAccount() async {
+    final resp = await _client
+        .delete(_uri('/auth/kakao/link'), headers: _headers())
+        .timeout(const Duration(seconds: 15));
+    if (resp.statusCode >= 400) {
+      throw Exception(_extractErrorDetail(resp, '카카오 연동 해제 실패'));
+    }
+    return AuthUser.fromJson(jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>);
+  }
+
   Future<KakaoLoginStatusResult> checkKakaoLoginStatus(String state) async {
     return KakaoLoginStatusResult.fromJson(await _getJson('/auth/kakao/status/$state'));
   }

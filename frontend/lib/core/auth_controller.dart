@@ -115,7 +115,8 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  Future<AuthUser?> loginWithKakao({
+  Future<AuthUser?> _runKakaoOAuthFlow({
+    required Future<KakaoLoginStartResult> Function() starter,
     String? guestSessionId,
     Duration pollInterval = const Duration(milliseconds: 1500),
     int maxPolls = 80,
@@ -124,7 +125,7 @@ class AuthController extends ChangeNotifier {
     _kakaoCancelled = false;
     _notifyIfAlive();
     try {
-      final started = await apiClient.startKakaoLogin();
+      final started = await starter();
       kakaoPendingState = started.state;
       _notifyIfAlive();
 
@@ -154,12 +155,49 @@ class AuthController extends ChangeNotifier {
           return status.user;
         }
         if (status.status == 'error' || status.status == 'expired') {
-          throw Exception(status.errorMessage ?? '카카오 로그인에 실패했습니다.');
+          throw Exception(status.errorMessage ?? '카카오 인증에 실패했습니다.');
         }
       }
-      throw Exception('카카오 로그인 대기 시간이 초과되었습니다.');
+      throw Exception('카카오 인증 대기 시간이 초과되었습니다.');
     } finally {
       kakaoPendingState = null;
+      busy = false;
+      _notifyIfAlive();
+    }
+  }
+
+  Future<AuthUser?> loginWithKakao({
+    String? guestSessionId,
+    Duration pollInterval = const Duration(milliseconds: 1500),
+    int maxPolls = 80,
+  }) {
+    return _runKakaoOAuthFlow(
+      starter: apiClient.startKakaoLogin,
+      guestSessionId: guestSessionId,
+      pollInterval: pollInterval,
+      maxPolls: maxPolls,
+    );
+  }
+
+  Future<AuthUser?> linkKakaoAccount({
+    Duration pollInterval = const Duration(milliseconds: 1500),
+    int maxPolls = 80,
+  }) {
+    return _runKakaoOAuthFlow(
+      starter: apiClient.startKakaoLink,
+      pollInterval: pollInterval,
+      maxPolls: maxPolls,
+    );
+  }
+
+  Future<AuthUser> unlinkKakaoAccount() async {
+    busy = true;
+    _notifyIfAlive();
+    try {
+      user = await apiClient.unlinkKakaoAccount();
+      _notifyIfAlive();
+      return user!;
+    } finally {
       busy = false;
       _notifyIfAlive();
     }

@@ -112,6 +112,34 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
     }
   }
 
+  Future<void> _linkKakao() async {
+    setState(() => _error = null);
+    try {
+      final linked = await widget.authController.linkKakaoAccount();
+      if (!mounted || linked == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('카카오 계정이 연동되었습니다! 이제 카카오로도 로그인할 수 있습니다.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> _unlinkKakao() async {
+    setState(() => _error = null);
+    try {
+      await widget.authController.unlinkKakaoAccount();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('카카오 계정 연동이 해제되었습니다.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -133,7 +161,7 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: user != null
-                  ? _buildLoggedInView(user, busy)
+                  ? _buildLoggedInView(user, busy, waitingKakao)
                   : _buildGuestAuthView(busy, waitingKakao),
             ),
           ),
@@ -142,7 +170,7 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
     );
   }
 
-  List<Widget> _buildLoggedInView(AuthUser user, bool busy) {
+  List<Widget> _buildLoggedInView(AuthUser user, bool busy, bool waitingKakao) {
     final regionLabel = user.hasSavedRegion
         ? '${user.province} ${user.district} ${user.neighborhood ?? ''}'.trim()
         : '미설정';
@@ -150,7 +178,7 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
 
     return [
       Text(
-        user.provider == 'kakao' ? '💛 카카오 로그인 계정' : '👤 내 계정',
+        user.kakaoLinked ? '💛 카카오 연동 계정' : '👤 내 계정',
         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
       ),
       const SizedBox(height: 12),
@@ -173,11 +201,72 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
               Text(
                 '🏠 공간 커스텀 규칙: ${user.customSpaceName ?? '미설정'} ($rulesCount개)',
               ),
+              const SizedBox(height: 4),
+              Text(
+                user.kakaoLinked
+                    ? '🔗 카카오 로그인: 연동됨'
+                    : '🔗 카카오 로그인: 미연동 (연동 시 카카오로도 로그인 가능)',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: user.kakaoLinked ? AppColors.seedGreen : Colors.black54,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ],
           ),
         ),
       ),
       const SizedBox(height: 10),
+      if (waitingKakao)
+        Card(
+          color: const Color(0xFFFFFBEB),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 10),
+                const Text(
+                  '브라우저에서 카카오 계정 연동을 완료해 주세요...',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: widget.authController.cancelKakaoLogin,
+                  child: const Text('취소'),
+                ),
+              ],
+            ),
+          ),
+        )
+      else if (!user.kakaoLinked)
+        FilledButton.icon(
+          onPressed: busy ? null : _linkKakao,
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFFFEE500),
+            foregroundColor: const Color(0xFF191919),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+          ),
+          icon: const Icon(Icons.link, size: 18),
+          label: const Text(
+            '카카오 계정 연동하기',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+        )
+      else if (user.hasPassword)
+        OutlinedButton.icon(
+          onPressed: busy ? null : _unlinkKakao,
+          icon: const Icon(Icons.link_off, size: 18),
+          label: const Text('카카오 연동 해제'),
+        ),
+      if (_error != null) ...[
+        const SizedBox(height: 8),
+        Text(
+          _error!,
+          style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+        ),
+      ],
+      const SizedBox(height: 8),
       if (widget.currentRegion.district.isNotEmpty)
         OutlinedButton.icon(
           onPressed: busy
