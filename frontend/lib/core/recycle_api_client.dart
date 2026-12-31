@@ -13,12 +13,15 @@ class RecycleApiClient {
   RecycleApiClient({
     http.Client? client,
     String? baseUrl,
+    String? adminApiKey,
   })  : _client = client ?? http.Client(),
-        baseUrl = (baseUrl ?? resolveApiBaseUrl()).replaceAll(RegExp(r'/+$'), '');
+        baseUrl = (baseUrl ?? resolveApiBaseUrl()).replaceAll(RegExp(r'/+$'), ''),
+        adminApiKey = (adminApiKey ?? resolveAdminApiKey()).trim();
 
   final http.Client _client;
   final String baseUrl;
   String? authToken;
+  String adminApiKey;
 
   Map<String, String> _headers([Map<String, String>? extra]) {
     final headers = <String, String>{};
@@ -48,9 +51,10 @@ class RecycleApiClient {
   Future<Map<String, dynamic>> _getJson(
     String path, [
     Map<String, String>? queryParams,
+    Map<String, String>? extraHeaders,
   ]) async {
     final resp = await _client
-        .get(_uri(path, queryParams), headers: _headers())
+        .get(_uri(path, queryParams), headers: _headers(extraHeaders))
         .timeout(const Duration(seconds: 15));
     if (resp.statusCode >= 400) {
       throw Exception(_extractErrorDetail(resp, 'GET $path 실패'));
@@ -532,7 +536,10 @@ class RecycleApiClient {
   }
 
   Future<AdminMetrics> fetchAdminMetrics() async {
-    return AdminMetrics.fromJson(await _getJson('/admin/metrics'));
+    final extra = adminApiKey.trim().isNotEmpty
+        ? <String, String>{'X-Admin-Key': adminApiKey.trim()}
+        : null;
+    return AdminMetrics.fromJson(await _getJson('/admin/metrics', null, extra));
   }
 
   Future<EvaluationSummary> fetchEvaluationSummary() async {

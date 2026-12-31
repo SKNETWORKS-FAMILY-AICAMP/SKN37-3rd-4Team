@@ -16,6 +16,7 @@ Future<void> showAuthSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
+    backgroundColor: AppColors.bgCanvas,
     builder: (ctx) => _AuthSheetContent(
       authController: authController,
       currentRegion: currentRegion,
@@ -122,7 +123,9 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
       final linked = await widget.authController.linkKakaoAccount();
       if (!mounted || linked == null) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('카카오 계정이 연동되었습니다! 이제 카카오로도 로그인할 수 있습니다.')),
+        const SnackBar(
+          content: Text('카카오 계정이 연동되었습니다! 이제 카카오로도 로그인할 수 있습니다.'),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
@@ -183,73 +186,134 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
     return [
       Text(
         user.kakaoLinked ? '💛 카카오 연동 계정' : '👤 내 계정',
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-      ),
-      const SizedBox(height: 12),
-      Card(
-        color: AppColors.surfaceMint,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                user.nickname.isNotEmpty ? user.nickname : '사용자 #${user.id}',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-              if (user.email != null && user.email!.isNotEmpty)
-                Text(user.email!, style: const TextStyle(color: Colors.black54)),
-              const Divider(height: 18),
-              Text('📍 저장된 동네: $regionLabel'),
-              const SizedBox(height: 4),
-              Text(
-                '🏠 공간 커스텀 규칙: ${user.customSpaceName ?? '미설정'} ($rulesCount개)',
-              ),
-              const SizedBox(height: 4),
-              Text(
-                user.kakaoLinked
-                    ? '🔗 카카오 로그인: 연동됨'
-                    : '🔗 카카오 로그인: 미연동 (연동 시 카카오로도 로그인 가능)',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: user.kakaoLinked ? AppColors.seedGreen : Colors.black54,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
+        style: const TextStyle(
+          fontSize: 19,
+          fontWeight: FontWeight.w800,
+          color: AppColors.textPrimary,
+          letterSpacing: -0.3,
         ),
       ),
-      const SizedBox(height: 10),
-      if (waitingKakao)
-        Card(
-          color: const Color(0xFFFFFBEB),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
+      const SizedBox(height: 14),
+      Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.bgSubtle,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.borderGray),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                const CircularProgressIndicator(),
-                const SizedBox(height: 10),
-                const Text(
-                  '브라우저에서 카카오 계정 연동을 완료해 주세요...',
-                  style: TextStyle(fontWeight: FontWeight.w600),
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySoft,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(
+                    Icons.person_rounded,
+                    color: AppColors.seedGreen,
+                    size: 24,
+                  ),
                 ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: widget.authController.cancelKakaoLogin,
-                  child: const Text('취소'),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        user.nickname.isNotEmpty
+                            ? user.nickname
+                            : '사용자 #${user.id}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      if (user.email != null && user.email!.isNotEmpty)
+                        Text(
+                          user.email!,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.textTertiary,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ],
             ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Divider(height: 1),
+            ),
+            Text(
+              '📍 저장된 동네: $regionLabel',
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '🏠 공간 커스텀 규칙: ${user.customSpaceName ?? '미설정'} ($rulesCount개)',
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              user.kakaoLinked
+                  ? '🔗 카카오 로그인: 연동됨'
+                  : '🔗 카카오 로그인: 미연동 (연동 시 카카오로도 로그인 가능)',
+              style: TextStyle(
+                fontSize: 13,
+                color: user.kakaoLinked
+                    ? AppColors.seedGreen
+                    : AppColors.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 14),
+      if (waitingKakao)
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.statusWarningBg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.statusWarningBorder),
+          ),
+          child: Column(
+            children: [
+              const CircularProgressIndicator(color: AppColors.seedGreen),
+              const SizedBox(height: 10),
+              const Text(
+                '브라우저에서 카카오 계정 연동을 완료해 주세요...',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: widget.authController.cancelKakaoLogin,
+                child: const Text('취소'),
+              ),
+            ],
           ),
         )
       else if (!user.kakaoLinked)
         FilledButton.icon(
           onPressed: busy ? null : _linkKakao,
           style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFFFEE500),
-            foregroundColor: const Color(0xFF191919),
-            padding: const EdgeInsets.symmetric(vertical: 12),
+            backgroundColor: AppColors.kakaoYellow,
+            foregroundColor: AppColors.kakaoText,
+            minimumSize: const Size.fromHeight(48),
           ),
           icon: const Icon(Icons.link, size: 18),
           label: const Text(
@@ -264,13 +328,13 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
           label: const Text('카카오 연동 해제'),
         ),
       if (_error != null) ...[
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Text(
           _error!,
-          style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+          style: const TextStyle(fontSize: 12.5, color: AppColors.dangerText),
         ),
       ],
-      const SizedBox(height: 8),
+      const SizedBox(height: 10),
       if (widget.currentRegion.district.isNotEmpty)
         OutlinedButton.icon(
           onPressed: busy
@@ -282,10 +346,10 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
                     const SnackBar(content: Text('현재 선택된 동네를 계정에 저장했습니다.')),
                   );
                 },
-          icon: const Icon(Icons.sync, size: 18),
+          icon: const Icon(Icons.sync_rounded, size: 18),
           label: const Text('현재 동네 설정을 내 계정에 저장'),
         ),
-      const SizedBox(height: 8),
+      const SizedBox(height: 10),
       FilledButton.tonal(
         onPressed: () async {
           await widget.authController.logout();
@@ -293,6 +357,10 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
           Navigator.of(context).pop();
           widget.onLoggedOut?.call();
         },
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.bgInput,
+          foregroundColor: AppColors.textSecondary,
+        ),
         child: const Text('로그아웃'),
       ),
     ];
@@ -301,44 +369,51 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
   List<Widget> _buildGuestAuthView(bool busy, bool waitingKakao) {
     return [
       Text(
-        _isRegisterMode ? '📝 이메일 회원가입' : '🔐 로그인 · 계정 연동',
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+        _isRegisterMode ? '이메일 회원가입' : '로그인 · 계정 연동',
+        style: const TextStyle(
+          fontSize: 19,
+          fontWeight: FontWeight.w800,
+          color: AppColors.textPrimary,
+          letterSpacing: -0.3,
+        ),
       ),
       const SizedBox(height: 6),
       const Text(
         '로그인하면 내 동네 · 대화 기록 · 아파트 커스텀 규칙이 웹과 휴대폰에서 동기화됩니다.',
-        style: TextStyle(fontSize: 12, color: Colors.black54),
+        style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
       ),
-      const SizedBox(height: 14),
+      const SizedBox(height: 16),
       if (waitingKakao) ...[
-        Card(
-          color: const Color(0xFFFFFBEB),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              children: [
-                const CircularProgressIndicator(),
-                const SizedBox(height: 10),
-                const Text(
-                  '브라우저에서 카카오 로그인을 완료해 주세요...',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: widget.authController.cancelKakaoLogin,
-                  child: const Text('취소'),
-                ),
-              ],
-            ),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.statusWarningBg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.statusWarningBorder),
+          ),
+          child: Column(
+            children: [
+              const CircularProgressIndicator(color: AppColors.seedGreen),
+              const SizedBox(height: 10),
+              const Text(
+                '브라우저에서 카카오 로그인을 완료해 주세요...',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: widget.authController.cancelKakaoLogin,
+                child: const Text('취소'),
+              ),
+            ],
           ),
         ),
       ] else
         FilledButton.icon(
           onPressed: busy ? null : _startKakao,
           style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFFFEE500),
-            foregroundColor: const Color(0xFF191919),
-            padding: const EdgeInsets.symmetric(vertical: 12),
+            backgroundColor: AppColors.kakaoYellow,
+            foregroundColor: AppColors.kakaoText,
+            minimumSize: const Size.fromHeight(50),
           ),
           icon: const Icon(Icons.chat_bubble, size: 18),
           label: const Text(
@@ -346,25 +421,27 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
             style: TextStyle(fontWeight: FontWeight.w700),
           ),
         ),
-      const SizedBox(height: 14),
+      const SizedBox(height: 16),
       const Row(
         children: [
           Expanded(child: Divider()),
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8),
-            child: Text('또는 이메일로 계속하기', style: TextStyle(fontSize: 11, color: Colors.black54)),
+            padding: EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              '또는 이메일로 계속하기',
+              style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
+            ),
           ),
           Expanded(child: Divider()),
         ],
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 14),
       if (_isRegisterMode) ...[
         TextField(
           controller: _nicknameController,
           enabled: !busy,
           decoration: const InputDecoration(
             isDense: true,
-            border: OutlineInputBorder(),
             labelText: '닉네임 (선택)',
           ),
         ),
@@ -376,7 +453,6 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
         keyboardType: TextInputType.emailAddress,
         decoration: const InputDecoration(
           isDense: true,
-          border: OutlineInputBorder(),
           labelText: '이메일',
         ),
       ),
@@ -388,23 +464,22 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
         onSubmitted: (_) => _submitLocalAuth(),
         decoration: InputDecoration(
           isDense: true,
-          border: const OutlineInputBorder(),
           labelText: _isRegisterMode ? '비밀번호 (6자 이상)' : '비밀번호',
         ),
       ),
       if (_error != null) ...[
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Text(
           _error!,
-          style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+          style: const TextStyle(fontSize: 12.5, color: AppColors.dangerText),
         ),
       ],
-      const SizedBox(height: 12),
+      const SizedBox(height: 14),
       FilledButton(
         onPressed: busy ? null : _submitLocalAuth,
         child: Text(_isRegisterMode ? '회원가입 완료' : '이메일로 로그인'),
       ),
-      const SizedBox(height: 6),
+      const SizedBox(height: 8),
       TextButton(
         onPressed: busy
             ? null
@@ -419,7 +494,7 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
       const Center(
         child: Text(
           '게스트 모드로도 로그인 없이 바로 이용할 수 있습니다.',
-          style: TextStyle(fontSize: 11, color: Colors.black45),
+          style: TextStyle(fontSize: 11.5, color: AppColors.textTertiary),
         ),
       ),
     ];

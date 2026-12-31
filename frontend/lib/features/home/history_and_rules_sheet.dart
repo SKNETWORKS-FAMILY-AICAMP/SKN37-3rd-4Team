@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/recycle_api_client.dart';
 import 'chat_controller.dart';
 
@@ -18,7 +19,8 @@ class HistoryAndRulesSheet extends StatefulWidget {
   final RecycleApiClient apiClient;
   final String currentSessionId;
   final bool hasMessages;
-  final void Function(String sessionId, List<UiChatMessage> messages) onLoadSession;
+  final void Function(String sessionId, List<UiChatMessage> messages)
+      onLoadSession;
   final void Function(String sessionId) onDeletedSession;
   final VoidCallback? onRulesUpdated;
 
@@ -53,7 +55,8 @@ class _HistoryAndRulesSheetState extends State<HistoryAndRulesSheet> {
   Future<void> _loadData() async {
     setState(() => _loading = true);
     try {
-      final list = await widget.apiClient.listSessions(query: _searchController.text);
+      final list =
+          await widget.apiClient.listSessions(query: _searchController.text);
       CustomRulesData? custom;
       try {
         custom = await widget.apiClient.getCustomRules(widget.currentSessionId);
@@ -97,71 +100,100 @@ class _HistoryAndRulesSheetState extends State<HistoryAndRulesSheet> {
       maxChildSize: 0.94,
       builder: (context, scrollCtrl) => ListView(
         controller: scrollCtrl,
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
         children: [
           const Text(
-            '💬 대화 기록 & 공간 커스텀 규칙',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            '대화 기록 & 공간 커스텀 규칙',
+            style: TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary,
+              letterSpacing: -0.3,
+            ),
           ),
-          const SizedBox(height: 10),
-          ExpansionTile(
-            title: const Text('우리 아파트·공간 커스텀 규칙 설정'),
-            children: [
-              TextField(
-                controller: _spaceNameController,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                  labelText: '공간명 (예: OO아파트 101동)',
+          const SizedBox(height: 12),
+          Container(
+            decoration: BoxDecoration(
+              color: AppColors.bgSubtle,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.borderGray),
+            ),
+            child: Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+                childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                leading: const Icon(
+                  Icons.home_work_outlined,
+                  color: AppColors.seedGreen,
+                  size: 20,
                 ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _rulesController,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                  labelText: '규칙 입력 (줄바꿈 구분)',
-                  hintText: '투명페트병은 수요일에만 배출\n우유팩은 1층 별도함 사용',
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  OutlinedButton(
-                    onPressed: () async {
-                      await widget.apiClient.clearCustomRules(widget.currentSessionId);
-                      _spaceNameController.clear();
-                      _rulesController.clear();
-                      widget.onRulesUpdated?.call();
-                    },
-                    child: const Text('초기화'),
+                title: const Text(
+                  '우리 아파트·공간 커스텀 규칙 설정',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () async {
-                        if (_rulesController.text.trim().isEmpty) return;
-                        await widget.apiClient.saveCustomRules(
-                          sessionId: widget.currentSessionId,
-                          rawText: _rulesController.text,
-                          spaceName: _spaceNameController.text,
-                        );
-                        widget.onRulesUpdated?.call();
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('커스텀 규칙이 저장되었습니다.')),
-                        );
-                      },
-                      child: const Text('규칙 저장'),
+                ),
+                children: [
+                  TextField(
+                    controller: _spaceNameController,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      labelText: '공간명 (예: OO아파트 101동)',
                     ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _rulesController,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: '규칙 입력 (줄바꿈 구분)',
+                      hintText: '투명페트병은 수요일에만 배출\n우유팩은 1층 별도함 사용',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      OutlinedButton(
+                        onPressed: () async {
+                          await widget.apiClient
+                              .clearCustomRules(widget.currentSessionId);
+                          _spaceNameController.clear();
+                          _rulesController.clear();
+                          widget.onRulesUpdated?.call();
+                        },
+                        child: const Text('초기화'),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () async {
+                            if (_rulesController.text.trim().isEmpty) return;
+                            await widget.apiClient.saveCustomRules(
+                              sessionId: widget.currentSessionId,
+                              rawText: _rulesController.text,
+                              spaceName: _spaceNameController.text,
+                            );
+                            widget.onRulesUpdated?.call();
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('커스텀 규칙이 저장되었습니다.'),
+                              ),
+                            );
+                          },
+                          child: const Text('규칙 저장'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-            ],
+            ),
           ),
-          const Divider(),
+          const SizedBox(height: 16),
           if (widget.hasMessages) ...[
             Row(
               children: [
@@ -170,7 +202,6 @@ class _HistoryAndRulesSheetState extends State<HistoryAndRulesSheet> {
                     controller: _renameController,
                     decoration: const InputDecoration(
                       isDense: true,
-                      border: OutlineInputBorder(),
                       hintText: '현재 대화 제목 변경',
                     ),
                   ),
@@ -180,52 +211,97 @@ class _HistoryAndRulesSheetState extends State<HistoryAndRulesSheet> {
                   onPressed: () async {
                     final t = _renameController.text.trim();
                     if (t.isEmpty) return;
-                    await widget.apiClient.renameSession(widget.currentSessionId, t);
+                    await widget.apiClient
+                        .renameSession(widget.currentSessionId, t);
                     _renameController.clear();
                     await _loadData();
                   },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primarySoft,
+                    foregroundColor: AppColors.deepForest,
+                    minimumSize: const Size(0, 44),
+                  ),
                   child: const Text('제목 저장'),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
           ],
           TextField(
             controller: _searchController,
             onSubmitted: (_) => _loadData(),
             decoration: InputDecoration(
               isDense: true,
-              border: const OutlineInputBorder(),
               hintText: '저장된 대화 검색 (품목·질문·지역)',
+              prefixIcon: const Icon(
+                Icons.search_rounded,
+                size: 20,
+                color: AppColors.textTertiary,
+              ),
               suffixIcon: IconButton(
                 onPressed: _loadData,
-                icon: const Icon(Icons.search),
+                icon: const Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 18,
+                  color: AppColors.seedGreen,
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 14),
           if (_loading)
             const Center(
               child: Padding(
-                padding: EdgeInsets.all(20),
-                child: CircularProgressIndicator(),
+                padding: EdgeInsets.all(24),
+                child: CircularProgressIndicator(color: AppColors.seedGreen),
               ),
             )
           else if (_sessions.isEmpty)
             const Padding(
-              padding: EdgeInsets.all(12),
-              child: Text('저장된 대화가 아직 없습니다.', style: TextStyle(color: Colors.black54)),
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Center(
+                child: Text(
+                  '저장된 대화가 아직 없습니다.',
+                  style: TextStyle(color: AppColors.textTertiary, fontSize: 13.5),
+                ),
+              ),
             )
           else
             for (final s in _sessions)
-              Card(
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: s.sessionId == widget.currentSessionId
+                      ? AppColors.primarySoft
+                      : Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: s.sessionId == widget.currentSessionId
+                        ? AppColors.primaryBorder
+                        : AppColors.borderGray,
+                  ),
+                ),
                 child: ListTile(
+                  contentPadding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
                   title: Text(
-                    s.sessionId == widget.currentSessionId ? '${s.title} (현재)' : s.title,
+                    s.sessionId == widget.currentSessionId
+                        ? '${s.title} (현재)'
+                        : s.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
-                  subtitle: Text('${s.region ?? '전국'} · ${s.turnCount}턴'),
+                  subtitle: Text(
+                    '${s.region ?? '전국'} · ${s.turnCount}턴',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -234,7 +310,11 @@ class _HistoryAndRulesSheetState extends State<HistoryAndRulesSheet> {
                         child: const Text('불러오기'),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.delete_outline, size: 20),
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 20,
+                          color: AppColors.textTertiary,
+                        ),
                         onPressed: () async {
                           await widget.apiClient.deleteSession(s.sessionId);
                           widget.onDeletedSession(s.sessionId);
