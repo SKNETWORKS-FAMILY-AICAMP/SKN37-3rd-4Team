@@ -29,6 +29,19 @@ android {
         versionName = flutter.versionName
     }
 
+    flavorDimensions += "app"
+    productFlavors {
+        create("user") {
+            dimension = "app"
+            manifestPlaceholders["appName"] = "Re:Cycle All"
+        }
+        create("admin") {
+            dimension = "app"
+            applicationIdSuffix = ".admin"
+            manifestPlaceholders["appName"] = "Re:Cycle All Admin"
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.

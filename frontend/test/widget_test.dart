@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:recycle_all_app/admin_main.dart';
 import 'package:recycle_all_app/core/auth_controller.dart';
 import 'package:recycle_all_app/core/location_service.dart';
 import 'package:recycle_all_app/core/recycle_api_client.dart';
@@ -110,7 +111,7 @@ void main() {
     expect(detectChatEasterEgg('페트병 어떻게 버려?'), isNull);
   });
 
-  testWidgets('RecycleAllApp renders Home, Search tabs, and Performance tabs', (tester) async {
+  testWidgets('RecycleAllApp renders Home, Search, and Nearby Places bottom tabs', (tester) async {
     final mockClient = MockClient((request) async {
       final path = request.url.path;
       if (path.endsWith('/health')) return http.Response('{"status":"ok"}', 200);
@@ -135,6 +136,42 @@ void main() {
           200,
         );
       }
+      return http.Response('{}', 404);
+    });
+
+    final api = RecycleApiClient(client: mockClient, baseUrl: 'http://localhost:8000/api/v1');
+    await tester.pumpWidget(RecycleAllApp(apiClient: api, initialGuestMode: true));
+    await tester.pumpAndSettle();
+
+    expect(find.text('♻ Re:Cycle All'), findsOneWidget);
+    expect(find.text('지역 설정'), findsWidgets);
+    expect(find.text('분리배출 상담'), findsOneWidget);
+    expect(find.text('홈'), findsOneWidget);
+    expect(find.text('상세검색'), findsOneWidget);
+    expect(find.text('수거 장소'), findsOneWidget);
+    expect(find.text('성능'), findsNothing);
+
+    await tester.tap(find.text('상세검색'));
+    await tester.pumpAndSettle();
+    expect(find.text('품목 검색'), findsOneWidget);
+    expect(find.text('재활용 품목'), findsOneWidget);
+    expect(find.text('Q&A'), findsOneWidget);
+
+    await tester.tap(find.text('수거 장소'));
+    await tester.pumpAndSettle();
+    expect(find.text('현재 내 위치(GPS)로 주변 찾기'), findsOneWidget);
+  });
+
+  testWidgets('RecycleAllAdminApp renders standalone performance dashboard', (tester) async {
+    final mockClient = MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/health')) return http.Response('{"status":"ok"}', 200);
+      if (path.endsWith('/ready')) {
+        return http.Response(
+          '{"status":"ready","checks":{"database":{"ok":true},"chroma":{"ok":true,"doc_count":1403}}}',
+          200,
+        );
+      }
       if (path.endsWith('/admin/metrics')) {
         return http.Response(
           '{"total_sessions":2,"total_queries":5,"fallback_count":0,"fallback_rate":0,"avg_elapsed_ms":300,"helpful_count":2,"unhelpful_count":0,"helpful_rate":1,"recent_queries":[]}',
@@ -148,23 +185,10 @@ void main() {
     });
 
     final api = RecycleApiClient(client: mockClient, baseUrl: 'http://localhost:8000/api/v1');
-    await tester.pumpWidget(RecycleAllApp(apiClient: api, initialGuestMode: true));
+    await tester.pumpWidget(RecycleAllAdminApp(apiClient: api));
     await tester.pumpAndSettle();
 
-    expect(find.text('♻ Re:Cycle All'), findsOneWidget);
-    expect(find.text('지역 설정'), findsWidgets);
-    expect(find.text('분리배출 상담'), findsOneWidget);
-    expect(find.text('홈'), findsOneWidget);
-    expect(find.text('상세검색'), findsOneWidget);
-    expect(find.text('성능'), findsOneWidget);
-
-    await tester.tap(find.text('상세검색'));
-    await tester.pumpAndSettle();
-    expect(find.text('품목 검색'), findsOneWidget);
-    expect(find.text('수거 장소'), findsOneWidget);
-
-    await tester.tap(find.text('성능'));
-    await tester.pumpAndSettle();
+    expect(find.text('ADMIN'), findsOneWidget);
     expect(find.text('성능 & 운영 현황'), findsOneWidget);
   });
 
@@ -246,8 +270,6 @@ void main() {
 
     expect(find.text('석관동'), findsWidgets);
 
-    await tester.tap(find.text('상세검색'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('수거 장소'));
     await tester.pumpAndSettle();
 

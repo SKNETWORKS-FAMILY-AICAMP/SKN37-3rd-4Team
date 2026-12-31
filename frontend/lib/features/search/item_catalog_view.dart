@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/app_theme.dart';
 import '../../core/recycle_api_client.dart';
 
 /// 폐기물 분류·세부 품목 사전 조회 화면.
@@ -51,8 +52,19 @@ class _ItemCatalogViewState extends State<ItemCatalogView> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_error != null) return Center(child: Text(_error!));
+    if (_loading) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.seedGreen),
+      );
+    }
+    if (_error != null) {
+      return Center(
+        child: Text(
+          _error!,
+          style: const TextStyle(color: AppColors.dangerText),
+        ),
+      );
+    }
 
     final uniqueNames = _items.map((e) => e.item).toSet().toList()..sort();
     final matchedRows = _selectedItemName == null
@@ -60,14 +72,27 @@ class _ItemCatalogViewState extends State<ItemCatalogView> {
         : _items.where((e) => e.item == _selectedItemName).toList();
 
     return ListView(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(16),
       children: [
-        DropdownButtonFormField<String>(
-          initialValue: _categories.contains(_selectedCategory) ? _selectedCategory : null,
-          decoration: const InputDecoration(
-            labelText: '폐기물 분류',
-            border: OutlineInputBorder(),
+        const Text(
+          '폐기물 품목 사전',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: AppColors.textPrimary,
+            letterSpacing: -0.3,
           ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          '분류와 세부 품목을 선택하면 공식 분리배출 기준을 확인할 수 있어요.',
+          style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: 14),
+        DropdownButtonFormField<String>(
+          initialValue:
+              _categories.contains(_selectedCategory) ? _selectedCategory : null,
+          decoration: const InputDecoration(labelText: '폐기물 분류'),
           items: _categories
               .map((c) => DropdownMenuItem(value: c, child: Text(c)))
               .toList(),
@@ -80,13 +105,11 @@ class _ItemCatalogViewState extends State<ItemCatalogView> {
           },
         ),
         if (_selectedCategory != null) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           DropdownButtonFormField<String>(
-            initialValue: uniqueNames.contains(_selectedItemName) ? _selectedItemName : null,
-            decoration: const InputDecoration(
-              labelText: '세부 품목',
-              border: OutlineInputBorder(),
-            ),
+            initialValue:
+                uniqueNames.contains(_selectedItemName) ? _selectedItemName : null,
+            decoration: const InputDecoration(labelText: '세부 품목'),
             items: uniqueNames
                 .map((n) => DropdownMenuItem(value: n, child: Text(n)))
                 .toList(),
@@ -94,45 +117,127 @@ class _ItemCatalogViewState extends State<ItemCatalogView> {
           ),
         ],
         if (matchedRows.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _selectedItemName!,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                  ),
-                  Text(
-                    _selectedCategory ?? '',
-                    style: const TextStyle(fontSize: 12, color: Colors.black54),
-                  ),
-                  const SizedBox(height: 10),
-                  for (final row in matchedRows) ...[
-                    if (row.categoryPath.isNotEmpty)
-                      Text(row.categoryPath, style: const TextStyle(fontSize: 12)),
-                    const SizedBox(height: 4),
-                    const Text('분리배출 방법', style: TextStyle(fontWeight: FontWeight.w700)),
-                    Text(row.disposalMethod.isEmpty ? '등록된 정보가 없습니다.' : row.disposalMethod),
-                    if (row.notice.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(row.notice, style: const TextStyle(fontSize: 12)),
-                    ],
-                    if (row.sourceUrl.startsWith('http')) ...[
-                      const SizedBox(height: 6),
-                      OutlinedButton.icon(
-                        onPressed: () => launchUrl(Uri.parse(row.sourceUrl)),
-                        icon: const Icon(Icons.open_in_new, size: 16),
-                        label: const Text('출처 · 공식 품목사전'),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.borderGray),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _selectedItemName!,
+                        style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                          letterSpacing: -0.3,
+                        ),
                       ),
-                    ] else if (row.source.isNotEmpty)
-                      Text(row.source, style: const TextStyle(fontSize: 11, color: Colors.black54)),
-                    const Divider(),
+                    ),
+                    if (_selectedCategory != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoft,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          _selectedCategory!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.deepForest,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                for (var idx = 0; idx < matchedRows.length; idx++) ...[
+                  if (idx > 0)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Divider(height: 1),
+                    ),
+                  if (matchedRows[idx].categoryPath.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        matchedRows[idx].categoryPath,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textTertiary,
+                        ),
+                      ),
+                    ),
+                  const Text(
+                    '분리배출 방법',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                      color: AppColors.seedGreen,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    matchedRows[idx].disposalMethod.isEmpty
+                        ? '등록된 정보가 없습니다.'
+                        : matchedRows[idx].disposalMethod,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      height: 1.5,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  if (matchedRows[idx].notice.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.bgSubtle,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        matchedRows[idx].notice,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          height: 1.45,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (matchedRows[idx].sourceUrl.startsWith('http')) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          launchUrl(Uri.parse(matchedRows[idx].sourceUrl)),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                      label: const Text('출처 · 공식 품목사전'),
+                    ),
+                  ] else if (matchedRows[idx].source.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      matchedRows[idx].source,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textTertiary,
+                      ),
+                    ),
                   ],
                 ],
-              ),
+              ],
             ),
           ),
         ],

@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     kakao_redirect_uri: str | None = None
     auth_jwt_secret: str = ""
     auth_token_expire_minutes: int = 60 * 24 * 7
+    admin_api_key: str = ""
     public_data_api_key: str = ""
     collection_points_dir: str = "./data/raw/collection_points"
 

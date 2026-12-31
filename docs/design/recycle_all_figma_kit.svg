@@ -1,0 +1,384 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1840" height="1260" viewBox="0 0 1840 1260" fill="none">
+  <defs>
+    <style>
+      text { font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', -apple-system, BlinkMacSystemFont, sans-serif; }
+    </style>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="16" flood-color="#111827" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect width="1840" height="1260" fill="#F2F3F6"/>
+
+  <!-- Header & Design System Banner -->
+  <g id="Header_Design_System">
+    <rect x="48" y="40" width="1744" height="270" rx="24" fill="#FFFFFF" stroke="#EAECEF" stroke-width="1"/>
+    <text x="84" y="92" fill="#212124" font-size="28" font-weight="800">Re:Cycle All — UI Design System (Karrot Reference · Eye-Friendly Sage Green)</text>
+    <text x="84" y="120" fill="#4D5159" font-size="14" font-weight="500">사용자 앱(홈 · 상세검색 · 수거 장소 3탭) + 균일 배출일정 카드 + 관리자 전용 앱(Admin) 최신 반영 · Figma에 그대로 드래그/붙여넣기(Ctrl+V) 가능</text>
+
+    <!-- Color Swatches Row -->
+    <g id="Palette_Swatches" transform="translate(84, 148)">
+      <!-- Swatch 1 -->
+      <rect x="0" y="0" width="144" height="68" rx="12" fill="#2D7A5E"/>
+      <text x="12" y="48" fill="#FFFFFF" font-size="12" font-weight="700">#2D7A5E</text>
+      <text x="0" y="88" fill="#212124" font-size="12" font-weight="700">Primary Green</text>
+      <text x="0" y="104" fill="#868B94" font-size="11">브랜드 메인·CTA</text>
+
+      <!-- Swatch 2 -->
+      <rect x="164" y="0" width="144" height="68" rx="12" fill="#1F5A45"/>
+      <text x="176" y="48" fill="#FFFFFF" font-size="12" font-weight="700">#1F5A45</text>
+      <text x="164" y="88" fill="#212124" font-size="12" font-weight="700">Deep Forest</text>
+      <text x="164" y="104" fill="#868B94" font-size="11">강조 텍스트·배지</text>
+
+      <!-- Swatch 3 -->
+      <rect x="328" y="0" width="144" height="68" rx="12" fill="#ECF6F1" stroke="#CDE5DA"/>
+      <text x="340" y="48" fill="#1F5A45" font-size="12" font-weight="700">#ECF6F1</text>
+      <text x="328" y="88" fill="#212124" font-size="12" font-weight="700">Primary Soft</text>
+      <text x="328" y="104" fill="#868B94" font-size="11">활성 필·부드러운 강조</text>
+
+      <!-- Swatch 4 -->
+      <rect x="492" y="0" width="144" height="68" rx="12" fill="#FFFFFF" stroke="#EAECEF"/>
+      <text x="504" y="48" fill="#212124" font-size="12" font-weight="700">#FFFFFF</text>
+      <text x="492" y="88" fill="#212124" font-size="12" font-weight="700">Canvas White</text>
+      <text x="492" y="104" fill="#868B94" font-size="11">메인 배경·카드</text>
+
+      <!-- Swatch 5 -->
+      <rect x="656" y="0" width="144" height="68" rx="12" fill="#F7F8FA" stroke="#EAECEF"/>
+      <text x="668" y="48" fill="#4D5159" font-size="12" font-weight="700">#F7F8FA</text>
+      <text x="656" y="88" fill="#212124" font-size="12" font-weight="700">Subtle Surface</text>
+      <text x="656" y="104" fill="#868B94" font-size="11">보조 카드·말풍선</text>
+
+      <!-- Swatch 6 -->
+      <rect x="820" y="0" width="144" height="68" rx="12" fill="#F2F3F6" stroke="#EAECEF"/>
+      <text x="832" y="48" fill="#4D5159" font-size="12" font-weight="700">#F2F3F6</text>
+      <text x="820" y="88" fill="#212124" font-size="12" font-weight="700">Input Fill</text>
+      <text x="820" y="104" fill="#868B94" font-size="11">입력창·비활성 칩</text>
+
+      <!-- Swatch 7 -->
+      <rect x="984" y="0" width="144" height="68" rx="12" fill="#212124"/>
+      <text x="996" y="48" fill="#FFFFFF" font-size="12" font-weight="700">#212124</text>
+      <text x="984" y="88" fill="#212124" font-size="12" font-weight="700">Text Primary</text>
+      <text x="984" y="104" fill="#868B94" font-size="11">눈이 편한 차콜 텍스트</text>
+
+      <!-- Swatch 8 -->
+      <rect x="1148" y="0" width="144" height="68" rx="12" fill="#4D5159"/>
+      <text x="1160" y="48" fill="#FFFFFF" font-size="12" font-weight="700">#4D5159</text>
+      <text x="1148" y="88" fill="#212124" font-size="12" font-weight="700">Text Secondary</text>
+      <text x="1148" y="104" fill="#868B94" font-size="11">보조 설명 텍스트</text>
+
+      <!-- Swatch 9 -->
+      <rect x="1312" y="0" width="144" height="68" rx="12" fill="#868B94"/>
+      <text x="1324" y="48" fill="#FFFFFF" font-size="12" font-weight="700">#868B94</text>
+      <text x="1312" y="88" fill="#212124" font-size="12" font-weight="700">Text Tertiary</text>
+      <text x="1312" y="104" fill="#868B94" font-size="11">캡션·힌트·비활성</text>
+
+      <!-- Swatch 10 -->
+      <rect x="1476" y="0" width="144" height="68" rx="12" fill="#FEE500"/>
+      <text x="1488" y="48" fill="#191919" font-size="12" font-weight="700">#FEE500</text>
+      <text x="1476" y="88" fill="#212124" font-size="12" font-weight="700">Kakao Yellow</text>
+      <text x="1476" y="104" fill="#868B94" font-size="11">카카오 소셜 로그인</text>
+    </g>
+  </g>
+
+  <!-- ==================== SCREEN 01: WELCOME GATE ==================== -->
+  <g id="Screen_01_WelcomeGate" transform="translate(48, 356)">
+    <text x="0" y="-14" fill="#4D5159" font-size="15" font-weight="700">01. 온보딩 · 로그인 게이트 (WelcomeGatePage)</text>
+    <rect x="0" y="0" width="390" height="844" rx="36" fill="#FFFFFF" stroke="#EAECEF" stroke-width="1.5" filter="url(#cardShadow)"/>
+
+    <!-- Status Bar -->
+    <text x="28" y="34" fill="#212124" font-size="13" font-weight="700">9:41</text>
+    <rect x="332" y="22" width="24" height="12" rx="3" stroke="#212124" stroke-width="1.2"/>
+    <rect x="334" y="24" width="18" height="8" rx="1.5" fill="#212124"/>
+
+    <!-- App Icon -->
+    <rect x="157" y="128" width="76" height="76" rx="22" fill="#ECF6F1" stroke="#CDE5DA"/>
+    <rect x="161" y="132" width="68" height="68" rx="18" fill="#2D7A5E"/>
+    <text x="195" y="178" text-anchor="middle" fill="#FFFFFF" font-size="32" font-weight="800">♻</text>
+
+    <!-- Hero Title -->
+    <text x="195" y="242" text-anchor="middle" fill="#212124" font-size="22" font-weight="800">우리 동네 분리배출,</text>
+    <text x="195" y="270" text-anchor="middle" fill="#212124" font-size="22" font-weight="800">Re:Cycle All과 함께</text>
+    <text x="195" y="296" text-anchor="middle" fill="#4D5159" font-size="13">AI 분리배출 상담 · 우리 동네 배출일정 · 주변 수거함 안내</text>
+
+    <!-- Compact Feature Box -->
+    <rect x="24" y="324" width="342" height="134" rx="14" fill="#F7F8FA" stroke="#EAECEF"/>
+    <!-- Row 1 -->
+    <rect x="38" y="338" width="30" height="30" rx="8" fill="#ECF6F1"/>
+    <text x="53" y="358" text-anchor="middle" fill="#2D7A5E" font-size="14">📷</text>
+    <text x="80" y="358" fill="#212124" font-size="13" font-weight="600">사진·질문으로 바로 분리배출 확인</text>
+    <!-- Row 2 -->
+    <rect x="38" y="376" width="30" height="30" rx="8" fill="#ECF6F1"/>
+    <text x="53" y="396" text-anchor="middle" fill="#2D7A5E" font-size="14">📅</text>
+    <text x="80" y="396" fill="#212124" font-size="13" font-weight="600">내 동네 오늘의 배출 일정 한눈에 보기</text>
+    <!-- Row 3 -->
+    <rect x="38" y="414" width="30" height="30" rx="8" fill="#ECF6F1"/>
+    <text x="53" y="434" text-anchor="middle" fill="#2D7A5E" font-size="14">📍</text>
+    <text x="80" y="434" fill="#212124" font-size="13" font-weight="600">주변 의류·폐건전지·폐의약품 수거함 지도</text>
+
+    <!-- Buttons -->
+    <rect x="24" y="492" width="342" height="48" rx="12" fill="#FEE500"/>
+    <text x="195" y="522" text-anchor="middle" fill="#191919" font-size="15" font-weight="700">💬 카카오로 시작하기</text>
+
+    <rect x="24" y="550" width="342" height="46" rx="12" fill="#FFFFFF" stroke="#D8DCE2" stroke-width="1.2"/>
+    <text x="195" y="579" text-anchor="middle" fill="#212124" font-size="14" font-weight="600">✉️ 이메일로 로그인 / 회원가입</text>
+
+    <text x="195" y="630" text-anchor="middle" fill="#4D5159" font-size="14" font-weight="600">👤 게스트로 사용하기</text>
+    <text x="195" y="654" text-anchor="middle" fill="#868B94" font-size="11">로그인하면 내 동네 · 대화 기록 · 커스텀 규칙이 기기 간 동기화됩니다.</text>
+
+    <!-- Home Indicator -->
+    <rect x="135" y="824" width="120" height="5" rx="2.5" fill="#D8DCE2"/>
+  </g>
+
+  <!-- ==================== SCREEN 02: HOME SCHEDULE (UNIFORM 3 CARDS) & AI CHAT ==================== -->
+  <g id="Screen_02_HomeChat" transform="translate(498, 356)">
+    <text x="0" y="-14" fill="#4D5159" font-size="15" font-weight="700">02. 홈 · 균일 배출일정 카드 &amp; AI 채팅 (MainShellPage)</text>
+    <rect x="0" y="0" width="390" height="844" rx="36" fill="#FFFFFF" stroke="#EAECEF" stroke-width="1.5" filter="url(#cardShadow)"/>
+
+    <!-- Status Bar -->
+    <text x="28" y="34" fill="#212124" font-size="13" font-weight="700">9:41</text>
+
+    <!-- AppBar -->
+    <text x="18" y="76" fill="#212124" font-size="17" font-weight="800">♻ Re:Cycle All</text>
+    <rect x="184" y="54" width="66" height="28" rx="14" fill="#ECF6F1" stroke="#CDE5DA"/>
+    <text x="217" y="72" text-anchor="middle" fill="#1F5A45" font-size="11.5" font-weight="700">✓ 재현</text>
+    <rect x="256" y="54" width="84" height="28" rx="14" fill="#F2F3F6"/>
+    <text x="298" y="72" text-anchor="middle" fill="#212124" font-size="11.5" font-weight="600">📍 서초동</text>
+    <circle cx="358" cy="68" r="13" fill="#ECFDF3"/>
+    <circle cx="358" cy="68" r="4" fill="#207A4C"/>
+    <line x1="0" y1="94" x2="390" y2="94" stroke="#EAECEF" stroke-width="1"/>
+
+    <!-- Expanded Uniform Schedule Card (3 Identical-Height Tiles) -->
+    <rect x="16" y="106" width="358" height="156" rx="16" fill="#F7F8FA" stroke="#EAECEF"/>
+    <text x="30" y="130" fill="#212124" font-size="12.5" font-weight="800">📅 오늘: 12월 31일(목) · 서울 서초구</text>
+    <rect x="314" y="114" width="48" height="22" rx="7" fill="#FFFFFF" stroke="#EAECEF"/>
+    <text x="338" y="129" text-anchor="middle" fill="#4D5159" font-size="10.5" font-weight="600">접기 ▲</text>
+
+    <!-- Uniform Tile 1: 재활용품 -->
+    <rect x="28" y="144" width="106" height="104" rx="12" fill="#FFFFFF" stroke="#CDE5DA"/>
+    <text x="81" y="166" text-anchor="middle" fill="#212124" font-size="12" font-weight="800">재활용품</text>
+    <rect x="47" y="176" width="68" height="22" rx="6" fill="#ECF6F1"/>
+    <text x="81" y="191" text-anchor="middle" fill="#1F5A45" font-size="10.5" font-weight="700">배출 가능</text>
+    <text x="81" y="218" text-anchor="middle" fill="#4D5159" font-size="10.5">월·수·목</text>
+    <text x="81" y="234" text-anchor="middle" fill="#868B94" font-size="10">18:00~24:00</text>
+
+    <!-- Uniform Tile 2: 음식물쓰레기 -->
+    <rect x="142" y="144" width="106" height="104" rx="12" fill="#FFFFFF" stroke="#CDE5DA"/>
+    <text x="195" y="166" text-anchor="middle" fill="#212124" font-size="12" font-weight="800">음식물쓰레기</text>
+    <rect x="161" y="176" width="68" height="22" rx="6" fill="#ECF6F1"/>
+    <text x="195" y="191" text-anchor="middle" fill="#1F5A45" font-size="10.5" font-weight="700">오늘 일정</text>
+    <text x="195" y="218" text-anchor="middle" fill="#4D5159" font-size="10.5">매일</text>
+    <text x="195" y="234" text-anchor="middle" fill="#868B94" font-size="10">18:00~24:00</text>
+
+    <!-- Uniform Tile 3: 일반쓰레기 -->
+    <rect x="256" y="144" width="106" height="104" rx="12" fill="#FFFFFF" stroke="#EAECEF"/>
+    <text x="309" y="166" text-anchor="middle" fill="#212124" font-size="12" font-weight="800">일반쓰레기</text>
+    <rect x="281" y="176" width="56" height="22" rx="6" fill="#FEF7E6"/>
+    <text x="309" y="191" text-anchor="middle" fill="#B45309" font-size="10.5" font-weight="700">내일</text>
+    <text x="309" y="218" text-anchor="middle" fill="#4D5159" font-size="10.5">화·금</text>
+    <text x="309" y="234" text-anchor="middle" fill="#868B94" font-size="10">-</text>
+
+    <!-- Chat Header -->
+    <text x="18" y="290" fill="#212124" font-size="15.5" font-weight="800">분리배출 상담</text>
+    <rect x="174" y="272" width="60" height="26" rx="13" fill="#F2F3F6"/>
+    <text x="204" y="289" text-anchor="middle" fill="#212124" font-size="11" font-weight="600">🌐 자동</text>
+    <rect x="240" y="272" width="74" height="26" rx="13" fill="#F2F3F6"/>
+    <text x="277" y="289" text-anchor="middle" fill="#212124" font-size="11" font-weight="600">기록·규칙</text>
+    <rect x="320" y="272" width="54" height="26" rx="13" fill="#F2F3F6"/>
+    <text x="347" y="289" text-anchor="middle" fill="#212124" font-size="11" font-weight="600">새 대화</text>
+    <line x1="0" y1="308" x2="390" y2="308" stroke="#EAECEF" stroke-width="1"/>
+
+    <!-- User Bubble -->
+    <path d="M174 324 H356 A18 18 0 0 1 374 342 V364 A4 4 0 0 1 370 368 H174 A18 18 0 0 1 156 350 V342 A18 18 0 0 1 174 324 Z" fill="#2D7A5E"/>
+    <text x="172" y="351" fill="#FFFFFF" font-size="14" font-weight="500">투명 페트병은 어떻게 버려?</text>
+
+    <!-- Assistant Response Card -->
+    <rect x="16" y="382" width="334" height="252" rx="16" fill="#F7F8FA" stroke="#EAECEF"/>
+    <text x="32" y="410" fill="#212124" font-size="15.5" font-weight="800">투명 페트병</text>
+    <rect x="116" y="394" width="94" height="22" rx="7" fill="#ECF6F1"/>
+    <text x="163" y="409" text-anchor="middle" fill="#1F5A45" font-size="11.5" font-weight="700">투명페트병 전용</text>
+
+    <circle cx="42" cy="438" r="10" fill="#2D7A5E"/>
+    <text x="42" y="442" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700">1</text>
+    <text x="60" y="442" fill="#212124" font-size="13.5">내용물을 비우고 물로 깨끗이 헹궈주세요.</text>
+
+    <circle cx="42" cy="468" r="10" fill="#2D7A5E"/>
+    <text x="42" y="472" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700">2</text>
+    <text x="60" y="472" fill="#212124" font-size="13.5">겉면 비닐 라벨을 완전히 제거해 주세요.</text>
+
+    <circle cx="42" cy="498" r="10" fill="#2D7A5E"/>
+    <text x="42" y="502" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700">3</text>
+    <text x="60" y="502" fill="#212124" font-size="13.5">찌그러뜨린 뒤 뚜껑을 닫아 전용함에 배출!</text>
+
+    <rect x="30" y="520" width="306" height="40" rx="10" fill="#FFF5F5"/>
+    <text x="42" y="544" fill="#C92A2A" font-size="12">• 색상이 있는 페트병은 일반 플라스틱류로 배출하세요.</text>
+
+    <rect x="30" y="568" width="306" height="26" rx="8" fill="#ECF6F1"/>
+    <text x="42" y="585" fill="#1F5A45" font-size="11.5" font-weight="600">📍 서초구: 투명페트병은 목요일 18시 이후 배출</text>
+
+    <text x="32" y="618" fill="#868B94" font-size="11.5">답변 평가</text>
+    <rect x="88" y="602" width="58" height="22" rx="11" fill="#ECF6F1" stroke="#2D7A5E"/>
+    <text x="117" y="617" text-anchor="middle" fill="#1F5A45" font-size="11" font-weight="600">도움 됨</text>
+    <rect x="152" y="602" width="70" height="22" rx="11" fill="#FFFFFF" stroke="#EAECEF"/>
+    <text x="187" y="617" text-anchor="middle" fill="#4D5159" font-size="11" font-weight="600">도움 안 됨</text>
+
+    <!-- Composer Bar -->
+    <line x1="0" y1="704" x2="390" y2="704" stroke="#EAECEF" stroke-width="1"/>
+    <circle cx="34" cy="734" r="20" fill="#F2F3F6"/>
+    <text x="34" y="740" text-anchor="middle" fill="#4D5159" font-size="18">🖼</text>
+    <rect x="62" y="714" width="262" height="40" rx="20" fill="#F2F3F6"/>
+    <text x="80" y="739" fill="#868B94" font-size="13.5">분리배출 질문 입력 (다국어 가능)</text>
+    <circle cx="352" cy="734" r="20" fill="#2D7A5E"/>
+    <text x="352" y="740" text-anchor="middle" fill="#FFFFFF" font-size="18" font-weight="700">↑</text>
+
+    <!-- Bottom Nav (홈 / 상세검색 / 수거 장소) -->
+    <line x1="0" y1="766" x2="390" y2="766" stroke="#EAECEF" stroke-width="1"/>
+    <rect x="34" y="776" width="64" height="28" rx="14" fill="#ECF6F1"/>
+    <text x="66" y="795" text-anchor="middle" fill="#2D7A5E" font-size="16">🏠</text>
+    <text x="66" y="818" text-anchor="middle" fill="#212124" font-size="11.5" font-weight="700">홈</text>
+
+    <text x="195" y="795" text-anchor="middle" fill="#868B94" font-size="16">🔍</text>
+    <text x="195" y="818" text-anchor="middle" fill="#868B94" font-size="11.5" font-weight="500">상세검색</text>
+
+    <text x="324" y="795" text-anchor="middle" fill="#868B94" font-size="16">📍</text>
+    <text x="324" y="818" text-anchor="middle" fill="#868B94" font-size="11.5" font-weight="500">수거 장소</text>
+  </g>
+
+  <!-- ==================== SCREEN 03: NEARBY PLACES (3RD BOTTOM TAB) ==================== -->
+  <g id="Screen_03_NearbyTab" transform="translate(948, 356)">
+    <text x="0" y="-14" fill="#4D5159" font-size="15" font-weight="700">03. 수거 장소 탭 · 주변 수거함 지도 (하단 3번째 탭)</text>
+    <rect x="0" y="0" width="390" height="844" rx="36" fill="#FFFFFF" stroke="#EAECEF" stroke-width="1.5" filter="url(#cardShadow)"/>
+
+    <!-- Status Bar + AppBar -->
+    <text x="28" y="34" fill="#212124" font-size="13" font-weight="700">9:41</text>
+    <text x="18" y="76" fill="#212124" font-size="17" font-weight="800">♻ Re:Cycle All</text>
+    <rect x="256" y="54" width="84" height="28" rx="14" fill="#F2F3F6"/>
+    <text x="298" y="72" text-anchor="middle" fill="#212124" font-size="11.5" font-weight="600">📍 서초동</text>
+    <line x1="0" y1="94" x2="390" y2="94" stroke="#EAECEF" stroke-width="1"/>
+
+    <!-- Region Label -->
+    <text x="18" y="122" fill="#4D5159" font-size="12.5" font-weight="600">📍 기준 지역 · 서울특별시 서초구 서초동</text>
+
+    <!-- Filter Row -->
+    <rect x="16" y="136" width="214" height="44" rx="12" fill="#F2F3F6"/>
+    <text x="30" y="163" fill="#212124" font-size="13.5" font-weight="600">수거함 유형: 전체 ▾</text>
+    <rect x="238" y="136" width="136" height="44" rx="12" fill="#F2F3F6"/>
+    <text x="252" y="163" fill="#212124" font-size="13.5" font-weight="600">반경: 2km ▾</text>
+
+    <!-- GPS CTA -->
+    <rect x="16" y="190" width="358" height="44" rx="12" fill="#ECF6F1" stroke="#CDE5DA"/>
+    <text x="195" y="217" text-anchor="middle" fill="#1F5A45" font-size="13.5" font-weight="700">🎯 현재 내 위치(GPS)로 주변 찾기</text>
+
+    <!-- Map Container -->
+    <rect x="16" y="248" width="358" height="236" rx="16" fill="#EBF3EE" stroke="#EAECEF"/>
+    <line x1="16" y1="320" x2="374" y2="352" stroke="#FFFFFF" stroke-width="6"/>
+    <line x1="140" y1="248" x2="170" y2="484" stroke="#FFFFFF" stroke-width="6"/>
+    <line x1="270" y1="248" x2="250" y2="484" stroke="#FFFFFF" stroke-width="4"/>
+    <circle cx="195" cy="364" r="10" fill="#2563EB" stroke="#FFFFFF" stroke-width="2.5"/>
+    <circle cx="132" cy="316" r="8" fill="#2D7A5E" stroke="#FFFFFF" stroke-width="2"/>
+    <circle cx="264" cy="328" r="8" fill="#E07A2F" stroke="#FFFFFF" stroke-width="2"/>
+    <circle cx="222" cy="420" r="8" fill="#D64550" stroke="#FFFFFF" stroke-width="2"/>
+
+    <!-- Highlighted Card -->
+    <rect x="16" y="500" width="358" height="114" rx="14" fill="#ECF6F1" stroke="#CDE5DA"/>
+    <rect x="30" y="514" width="68" height="22" rx="6" fill="#2D7A5E"/>
+    <text x="64" y="529" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700">의류수거함</text>
+    <text x="108" y="529" fill="#2D7A5E" font-size="12" font-weight="700">120m</text>
+    <text x="30" y="558" fill="#212124" font-size="15" font-weight="800">📍 [선택됨] 서초동 주민센터 앞</text>
+    <text x="30" y="580" fill="#4D5159" font-size="13">서울특별시 서초구 서초대로 46길 12</text>
+    <text x="300" y="602" fill="#2D7A5E" font-size="12" font-weight="700">지도에서 보기 ↗</text>
+
+    <!-- Second Card -->
+    <rect x="16" y="626" width="358" height="106" rx="14" fill="#FFFFFF" stroke="#EAECEF"/>
+    <rect x="30" y="640" width="58" height="22" rx="6" fill="#FEF3E6"/>
+    <text x="59" y="655" text-anchor="middle" fill="#E07A2F" font-size="11" font-weight="700">폐건전지</text>
+    <text x="98" y="655" fill="#2D7A5E" font-size="12" font-weight="700">240m</text>
+    <text x="30" y="684" fill="#212124" font-size="15" font-weight="800">서초 1동 행정복지센터 수거함</text>
+    <text x="30" y="706" fill="#4D5159" font-size="13">서울특별시 서초구 효령로 55길 20</text>
+
+    <!-- Bottom Nav (수거 장소 Active) -->
+    <line x1="0" y1="766" x2="390" y2="766" stroke="#EAECEF" stroke-width="1"/>
+    <text x="66" y="795" text-anchor="middle" fill="#868B94" font-size="16">🏠</text>
+    <text x="66" y="818" text-anchor="middle" fill="#868B94" font-size="11.5" font-weight="500">홈</text>
+
+    <text x="195" y="795" text-anchor="middle" fill="#868B94" font-size="16">🔍</text>
+    <text x="195" y="818" text-anchor="middle" fill="#868B94" font-size="11.5" font-weight="500">상세검색</text>
+
+    <rect x="292" y="776" width="64" height="28" rx="14" fill="#ECF6F1"/>
+    <text x="324" y="795" text-anchor="middle" fill="#2D7A5E" font-size="16">📍</text>
+    <text x="324" y="818" text-anchor="middle" fill="#212124" font-size="11.5" font-weight="700">수거 장소</text>
+  </g>
+
+  <!-- ==================== SCREEN 04: STANDALONE ADMIN APP ==================== -->
+  <g id="Screen_04_AdminApp" transform="translate(1398, 356)">
+    <text x="0" y="-14" fill="#4D5159" font-size="15" font-weight="700">04. 관리자 전용 독립 앱 · 성능 모니터링 (admin_main.dart)</text>
+    <rect x="0" y="0" width="390" height="844" rx="36" fill="#FFFFFF" stroke="#EAECEF" stroke-width="1.5" filter="url(#cardShadow)"/>
+
+    <!-- Status Bar + Admin AppBar -->
+    <text x="28" y="34" fill="#212124" font-size="13" font-weight="700">9:41</text>
+    <text x="18" y="76" fill="#212124" font-size="17" font-weight="800">♻ Re:Cycle All</text>
+    <rect x="148" y="58" width="54" height="22" rx="7" fill="#ECF6F1" stroke="#CDE5DA"/>
+    <text x="175" y="73" text-anchor="middle" fill="#1F5A45" font-size="10.5" font-weight="800">ADMIN</text>
+
+    <rect x="242" y="55" width="132" height="26" rx="13" fill="#ECFDF3"/>
+    <text x="308" y="72" text-anchor="middle" fill="#207A4C" font-size="11" font-weight="700">● 정상 (Chroma 1403)</text>
+    <line x1="0" y1="94" x2="390" y2="94" stroke="#EAECEF" stroke-width="1"/>
+
+    <text x="18" y="132" fill="#212124" font-size="19" font-weight="800">성능 &amp; 운영 현황</text>
+    <text x="356" y="132" fill="#4D5159" font-size="18">↻</text>
+
+    <!-- Current Session Banner -->
+    <rect x="16" y="150" width="358" height="74" rx="14" fill="#ECF6F1" stroke="#CDE5DA"/>
+    <text x="32" y="176" fill="#1F5A45" font-size="13.5" font-weight="800">현재 앱 세션 측정</text>
+    <text x="32" y="202" fill="#212124" font-size="13">응답 건수: 0건 · 평균 시간: - · 폴백: 0건</text>
+
+    <!-- KPI Grid -->
+    <rect x="16" y="240" width="112" height="76" rx="14" fill="#FFFFFF" stroke="#EAECEF"/>
+    <text x="28" y="264" fill="#4D5159" font-size="11.5" font-weight="600">누적 세션</text>
+    <text x="28" y="296" fill="#212124" font-size="18" font-weight="800">128</text>
+
+    <rect x="139" y="240" width="112" height="76" rx="14" fill="#FFFFFF" stroke="#EAECEF"/>
+    <text x="151" y="264" fill="#4D5159" font-size="11.5" font-weight="600">누적 질의</text>
+    <text x="151" y="296" fill="#212124" font-size="18" font-weight="800">542</text>
+
+    <rect x="262" y="240" width="112" height="76" rx="14" fill="#FFFFFF" stroke="#EAECEF"/>
+    <text x="274" y="264" fill="#4D5159" font-size="11.5" font-weight="600">평균 응답</text>
+    <text x="274" y="296" fill="#212124" font-size="18" font-weight="800">0.72s</text>
+
+    <rect x="16" y="326" width="112" height="76" rx="14" fill="#FFFFFF" stroke="#EAECEF"/>
+    <text x="28" y="350" fill="#4D5159" font-size="11.5" font-weight="600">폴백률</text>
+    <text x="28" y="382" fill="#212124" font-size="18" font-weight="800">1.8%</text>
+
+    <rect x="139" y="326" width="112" height="76" rx="14" fill="#ECF6F1" stroke="#CDE5DA"/>
+    <text x="151" y="350" fill="#1F5A45" font-size="11.5" font-weight="700">도움됨 비율</text>
+    <text x="151" y="382" fill="#1F5A45" font-size="18" font-weight="800">96.4%</text>
+
+    <!-- Offline Eval Card -->
+    <rect x="16" y="418" width="358" height="72" rx="14" fill="#FFFFFF" stroke="#EAECEF"/>
+    <rect x="30" y="435" width="38" height="38" rx="10" fill="#ECF6F1"/>
+    <text x="49" y="460" text-anchor="middle" fill="#2D7A5E" font-size="18">✓</text>
+    <text x="80" y="450" fill="#212124" font-size="14" font-weight="700">오프라인 정답셋 평가 결과</text>
+    <text x="80" y="470" fill="#4D5159" font-size="12.5">통과 15 / 15건 · 소요 1.20초</text>
+
+    <!-- Recent Logs (Full Height without Bottom Nav) -->
+    <text x="18" y="524" fill="#212124" font-size="15" font-weight="800">최근 상담 로그</text>
+    <rect x="16" y="538" width="358" height="254" rx="14" fill="#FFFFFF" stroke="#EAECEF"/>
+    <text x="32" y="566" fill="#212124" font-size="13.5" font-weight="600">투명 페트병은 어떻게 버려?</text>
+    <text x="32" y="586" fill="#868B94" font-size="12">페트병 · 투명페트병 전용 · chat</text>
+    <line x1="16" y1="602" x2="374" y2="602" stroke="#EAECEF"/>
+
+    <text x="32" y="630" fill="#212124" font-size="13.5" font-weight="600">깨진 유리컵 버리는 법</text>
+    <text x="32" y="650" fill="#868B94" font-size="12">유리컵 · 불연성 폐기물 · chat</text>
+    <line x1="16" y1="666" x2="374" y2="666" stroke="#EAECEF"/>
+
+    <text x="32" y="694" fill="#212124" font-size="13.5" font-weight="600">아이스팩은 어디에 버려야 해?</text>
+    <text x="32" y="714" fill="#868B94" font-size="12">아이스팩 · 종량제/전용수거함 · chat</text>
+    <line x1="16" y1="730" x2="374" y2="730" stroke="#EAECEF"/>
+
+    <text x="32" y="758" fill="#212124" font-size="13.5" font-weight="600">폐건전지는 어디다 버려?</text>
+    <text x="32" y="778" fill="#868B94" font-size="12">폐건전지 · 전용수거함 · chat</text>
+
+    <!-- Home Indicator -->
+    <rect x="135" y="824" width="120" height="5" rx="2.5" fill="#D8DCE2"/>
+  </g>
+</svg>

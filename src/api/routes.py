@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import html
 import json
 import logging
@@ -10,6 +11,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
+from configs.settings import settings
 from src.graph.nodes.clarify_node import get_mark_table
 from src.graph.workflow import build_workflow
 from src.rag.vector_store import get_chroma_collection
@@ -1363,10 +1365,29 @@ async def admin_feedback_endpoint(
     return FeedbackListResponse.model_validate(list_feedback(rating=rating, limit=limit))
 
 
+def _verify_admin_api_key(x_admin_key: str | None) -> None:
+    expected = settings.admin_api_key.strip()
+    if expected:
+        provided = (x_admin_key or "").strip()
+        if not provided or not hmac.compare_digest(provided, expected):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="관리자 인증 키(X-Admin-Key)가 유효하지 않습니다.",
+            )
+        return
+    if settings.app_env.strip().lower() == "production":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="운영 환경에서는 서버 .env에 ADMIN_API_KEY 설정이 필요합니다.",
+        )
+
+
 @router.get("/admin/metrics", response_model=AdminMetricsResponse)
 async def admin_metrics_endpoint(
     recent_limit: int = Query(default=20, ge=1, le=100),
+    x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
 ) -> AdminMetricsResponse:
+    _verify_admin_api_key(x_admin_key)
     return AdminMetricsResponse.model_validate(get_admin_metrics(recent_limit=recent_limit))
 
 

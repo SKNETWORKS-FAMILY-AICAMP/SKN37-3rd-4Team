@@ -84,36 +84,41 @@ class _ChatSectionState extends State<ChatSection> {
     final chosenSource = await showModalBottomSheet<PhotoSourceOption>(
       context: context,
       showDragHandle: true,
+      backgroundColor: AppColors.bgCanvas,
       builder: (ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                padding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
                 child: Text(
-                  '📸 사진 첨부 방식 선택',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  '사진 첨부 방식 선택',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
-              ListTile(
-                leading: const Icon(Icons.photo_camera_outlined),
-                title: const Text('카메라로 바로 찍기'),
-                subtitle: const Text('지금 촬영해서 바로 분리배출 질문하기'),
+              _PhotoOptionTile(
+                icon: Icons.photo_camera_outlined,
+                title: '카메라로 바로 찍기',
+                subtitle: '지금 촬영해서 바로 분리배출 질문하기',
                 onTap: () => Navigator.of(ctx).pop(PhotoSourceOption.camera),
               ),
-              ListTile(
-                leading: const Icon(Icons.photo_library_outlined),
-                title: const Text('갤러리에서 선택'),
-                subtitle: const Text('사진 앨범에서 이미지 고르기'),
+              _PhotoOptionTile(
+                icon: Icons.photo_library_outlined,
+                title: '갤러리에서 선택',
+                subtitle: '사진 앨범에서 이미지 고르기',
                 onTap: () => Navigator.of(ctx).pop(PhotoSourceOption.gallery),
               ),
-              ListTile(
-                leading: const Icon(Icons.folder_open_outlined),
-                title: const Text('내 파일에서 선택'),
-                subtitle: const Text('다운로드·문서 폴더의 이미지 파일 불러오기'),
+              _PhotoOptionTile(
+                icon: Icons.folder_open_outlined,
+                title: '내 파일에서 선택',
+                subtitle: '다운로드·문서 폴더의 이미지 파일 불러오기',
                 onTap: () => Navigator.of(ctx).pop(PhotoSourceOption.file),
               ),
             ],
@@ -158,7 +163,10 @@ class _ChatSectionState extends State<ChatSection> {
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('피드백이 저장되었습니다.'), duration: Duration(seconds: 1)),
+        const SnackBar(
+          content: Text('피드백이 저장되었습니다.'),
+          duration: Duration(seconds: 1),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
@@ -173,6 +181,7 @@ class _ChatSectionState extends State<ChatSection> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      backgroundColor: AppColors.bgCanvas,
       builder: (ctx) => HistoryAndRulesSheet(
         apiClient: widget.apiClient,
         currentSessionId: _controller.sessionId,
@@ -213,39 +222,129 @@ class _ChatSectionState extends State<ChatSection> {
                 widget.onSessionIdChanged?.call(_controller.sessionId);
               },
             ),
+            const Divider(height: 1, thickness: 1, color: AppColors.borderGray),
             Expanded(
               child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.seedGreen, width: 1.8),
-                ),
+                color: AppColors.bgCanvas,
                 child: Column(
                   children: [
                     Expanded(
                       child: messages.isEmpty
                           ? ListView(
-                              padding: const EdgeInsets.all(14),
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 20, 16, 16),
                               children: [
-                                const Text(
-                                  '♻️ 안녕하세요! 버리려는 물건을 질문하거나 사진을 보내주세요.',
-                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                Container(
+                                  padding: const EdgeInsets.all(16),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.bgSubtle,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border:
+                                        Border.all(color: AppColors.borderGray),
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: BoxDecoration(
+                                          color: AppColors.primarySoft,
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                        child: const Icon(
+                                          Icons.recycling_rounded,
+                                          color: AppColors.seedGreen,
+                                          size: 22,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      const Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '무엇을 버리시나요?',
+                                              style: TextStyle(
+                                                fontSize: 15.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: AppColors.textPrimary,
+                                              ),
+                                            ),
+                                            SizedBox(height: 4),
+                                            Text(
+                                              '물건 이름을 물어보거나 사진을 보내면 우리 동네 기준 분리배출 방법을 알려드려요.',
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                height: 1.45,
+                                                color: AppColors.textSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 18),
                                 const Text(
-                                  '추천 질문',
-                                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                                  '자주 묻는 질문으로 시작해보세요',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textTertiary,
+                                  ),
                                 ),
-                                const SizedBox(height: 6),
+                                const SizedBox(height: 8),
                                 for (final q in _examples)
                                   Padding(
-                                    padding: const EdgeInsets.only(bottom: 6),
-                                    child: OutlinedButton(
-                                      onPressed: isSending ? null : () => _sendQuery(q),
-                                      child: Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: Text(q),
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(12),
+                                      onTap: isSending
+                                          ? null
+                                          : () => _sendQuery(q),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 13,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.bgSubtle,
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          border: Border.all(
+                                            color: AppColors.borderGray,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            const Icon(
+                                              Icons.chat_bubble_outline_rounded,
+                                              size: 16,
+                                              color: AppColors.seedGreen,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Text(
+                                                q,
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: AppColors.textPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                            const Icon(
+                                              Icons.chevron_right_rounded,
+                                              size: 18,
+                                              color: AppColors.textTertiary,
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -253,20 +352,47 @@ class _ChatSectionState extends State<ChatSection> {
                             )
                           : ListView.builder(
                               controller: _scrollController,
-                              padding: const EdgeInsets.all(12),
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 14, 16, 14),
                               itemCount: messages.length + (isSending ? 1 : 0),
                               itemBuilder: (context, index) {
                                 if (index >= messages.length) {
-                                  return Card(
-                                    color: AppColors.softGreenBg,
-                                    child: ListTile(
-                                      dense: true,
-                                      leading: const SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(strokeWidth: 2),
-                                      ),
-                                      title: Text(_controller.liveStatus ?? '생각중...'),
+                                  return Container(
+                                    margin: const EdgeInsets.only(
+                                      bottom: 10,
+                                      right: 48,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primarySoft,
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: AppColors.seedGreen,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Flexible(
+                                          child: Text(
+                                            _controller.liveStatus ?? '생각중...',
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.deepForest,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   );
                                 }
@@ -279,13 +405,16 @@ class _ChatSectionState extends State<ChatSection> {
                                 }
                                 if (msg.easterEggType != null) {
                                   return Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: EasterEggChatCard(eggType: msg.easterEggType!),
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: EasterEggChatCard(
+                                      eggType: msg.easterEggType!,
+                                    ),
                                   );
                                 }
                                 return AssistantResponseCard(
                                   message: msg,
-                                  onFeedback: (rating) => _sendFeedback(index, rating),
+                                  onFeedback: (rating) =>
+                                      _sendFeedback(index, rating),
                                 );
                               },
                             ),
@@ -307,10 +436,53 @@ class _ChatSectionState extends State<ChatSection> {
                 ),
               ),
             ),
-            const SizedBox(height: 6),
           ],
         );
       },
+    );
+  }
+}
+
+class _PhotoOptionTile extends StatelessWidget {
+  const _PhotoOptionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: AppColors.primarySoft,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(icon, color: AppColors.seedGreen, size: 20),
+      ),
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 14.5,
+          fontWeight: FontWeight.w700,
+          color: AppColors.textPrimary,
+        ),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+      ),
+      onTap: onTap,
     );
   }
 }
@@ -333,13 +505,18 @@ class _ChatHeaderBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       child: Row(
         children: [
           const Expanded(
             child: Text(
               '분리배출 상담',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+                letterSpacing: -0.3,
+              ),
             ),
           ),
           PopupMenuButton<String>(
@@ -350,35 +527,71 @@ class _ChatHeaderBar extends StatelessWidget {
                 .map((e) => PopupMenuItem(value: e.key, child: Text(e.value)))
                 .toList(),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                border: Border.all(color: Colors.black26),
-                borderRadius: BorderRadius.circular(16),
+                color: AppColors.bgInput,
+                borderRadius: BorderRadius.circular(18),
               ),
               child: Text(
                 chatLanguageLabels[selectedLang] ?? '🌐 자동',
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
               ),
             ),
           ),
           const SizedBox(width: 6),
-          OutlinedButton.icon(
-            onPressed: isSending ? null : onOpenHistory,
-            icon: const Icon(Icons.history, size: 15),
-            label: const Text('기록·규칙', style: TextStyle(fontSize: 12)),
-            style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+          InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: isSending ? null : onOpenHistory,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.bgInput,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.history_rounded,
+                    size: 14,
+                    color: AppColors.textSecondary,
+                  ),
+                  SizedBox(width: 4),
+                  Text(
+                    '기록·규칙',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(width: 6),
-          OutlinedButton(
-            onPressed: isSending ? null : onResetChat,
-            style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+          InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: isSending ? null : onResetChat,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.bgInput,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: const Text(
+                '새 대화',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
             ),
-            child: const Text('새 대화', style: TextStyle(fontSize: 12)),
           ),
         ],
       ),
@@ -400,29 +613,38 @@ class _UserMessageBubble extends StatelessWidget {
     return Align(
       alignment: Alignment.centerRight,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 8, left: 48),
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: colorScheme.primary,
-          borderRadius: BorderRadius.circular(14),
+        margin: const EdgeInsets.only(bottom: 10, left: 56),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: const BoxDecoration(
+          color: AppColors.seedGreen,
+          borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(18),
+            topRight: Radius.circular(18),
+            bottomLeft: Radius.circular(18),
+            bottomRight: Radius.circular(4),
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             if (message.imageBytes != null) ...[
               ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
                 child: Image.memory(
                   message.imageBytes!,
-                  width: 160,
+                  width: 170,
                   fit: BoxFit.cover,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
             ],
             Text(
               message.text,
-              style: TextStyle(color: colorScheme.onPrimary),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14.5,
+                height: 1.4,
+              ),
             ),
           ],
         ),
@@ -447,15 +669,15 @@ class _PendingImagePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: const BoxDecoration(
-        color: AppColors.surfaceMint,
+        color: AppColors.bgSubtle,
         border: Border(top: BorderSide(color: AppColors.borderGray)),
       ),
       child: Row(
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(8),
             child: Image.memory(
               imageBytes,
               width: 48,
@@ -463,16 +685,29 @@ class _PendingImagePreview extends StatelessWidget {
               fit: BoxFit.cover,
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(
             child: FilledButton.tonal(
               onPressed: isSending ? null : onSendPhotoOnly,
-              child: const Text('사진만 보내기'),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primarySoft,
+                foregroundColor: AppColors.deepForest,
+                minimumSize: const Size(0, 40),
+              ),
+              child: const Text(
+                '사진만 보내기',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
           ),
+          const SizedBox(width: 4),
           IconButton(
             onPressed: onClear,
-            icon: const Icon(Icons.close, size: 18),
+            icon: const Icon(
+              Icons.close_rounded,
+              size: 20,
+              color: AppColors.textTertiary,
+            ),
           ),
         ],
       ),
@@ -495,16 +730,36 @@ class _ChatComposerBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      decoration: const BoxDecoration(
+        color: AppColors.bgCanvas,
+        border: Border(top: BorderSide(color: AppColors.borderGray, width: 1)),
+      ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          IconButton.outlined(
-            onPressed: isSending ? null : onPickPhoto,
-            icon: const Icon(Icons.add_photo_alternate_outlined),
-            tooltip: '사진 첨부',
+          Tooltip(
+            message: '사진 첨부',
+            child: InkWell(
+              onTap: isSending ? null : onPickPhoto,
+              borderRadius: BorderRadius.circular(22),
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(
+                  color: AppColors.bgInput,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.add_photo_alternate_outlined,
+                  size: 20,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           Expanded(
             child: TextField(
               controller: controller,
@@ -513,17 +768,58 @@ class _ChatComposerBar extends StatelessWidget {
               maxLines: 4,
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => onSend(),
-              decoration: const InputDecoration(
+              style: const TextStyle(
+                fontSize: 14.5,
+                color: AppColors.textPrimary,
+              ),
+              decoration: InputDecoration(
                 isDense: true,
-                border: OutlineInputBorder(),
+                filled: true,
+                fillColor: AppColors.bgInput,
                 hintText: '분리배출 질문 입력 (다국어 가능)',
+                hintStyle: const TextStyle(
+                  fontSize: 14,
+                  color: AppColors.textTertiary,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(22),
+                  borderSide: BorderSide.none,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(22),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(22),
+                  borderSide: const BorderSide(
+                    color: AppColors.seedGreen,
+                    width: 1.2,
+                  ),
+                ),
               ),
             ),
           ),
-          const SizedBox(width: 6),
-          IconButton.filled(
-            onPressed: isSending ? null : onSend,
-            icon: const Icon(Icons.arrow_upward),
+          const SizedBox(width: 8),
+          InkWell(
+            onTap: isSending ? null : onSend,
+            borderRadius: BorderRadius.circular(22),
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: isSending ? AppColors.textDisabled : AppColors.seedGreen,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.arrow_upward_rounded,
+                size: 20,
+                color: Colors.white,
+              ),
+            ),
           ),
         ],
       ),
