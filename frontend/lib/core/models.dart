@@ -1,3 +1,5 @@
+export 'space_models.dart';
+
 class BackendHealth {
   const BackendHealth({
     required this.isHealthy,
@@ -462,6 +464,50 @@ class FaqItem {
   final String source;
 }
 
+class AdminSessionLog {
+  const AdminSessionLog({
+    required this.sessionId,
+    required this.region,
+    required this.turnCount,
+    required this.fallbackCount,
+    required this.avgElapsedMs,
+    required this.estCostUsd,
+    required this.estCostKrw,
+    required this.firstQuery,
+    required this.lastActivityAt,
+    required this.turns,
+  });
+
+  factory AdminSessionLog.fromJson(Map<String, dynamic> json) {
+    return AdminSessionLog(
+      sessionId: (json['session_id'] ?? '').toString(),
+      region: json['region']?.toString(),
+      turnCount: (json['turn_count'] as num?)?.toInt() ?? 0,
+      fallbackCount: (json['fallback_count'] as num?)?.toInt() ?? 0,
+      avgElapsedMs: (json['avg_elapsed_ms'] as num?)?.toDouble() ?? 0.0,
+      estCostUsd: (json['est_cost_usd'] as num?)?.toDouble() ?? 0.0,
+      estCostKrw: (json['est_cost_krw'] as num?)?.toDouble() ?? 0.0,
+      firstQuery: (json['first_query'] ?? '').toString(),
+      lastActivityAt: (json['last_activity_at'] ?? '').toString(),
+      turns: ((json['turns'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList(),
+    );
+  }
+
+  final String sessionId;
+  final String? region;
+  final int turnCount;
+  final int fallbackCount;
+  final double avgElapsedMs;
+  final double estCostUsd;
+  final double estCostKrw;
+  final String firstQuery;
+  final String lastActivityAt;
+  final List<Map<String, dynamic>> turns;
+}
+
 class AdminMetrics {
   const AdminMetrics({
     required this.totalSessions,
@@ -472,7 +518,10 @@ class AdminMetrics {
     required this.helpfulCount,
     required this.unhelpfulCount,
     required this.helpfulRate,
+    required this.totalEstCostUsd,
+    required this.totalEstCostKrw,
     required this.recentQueries,
+    required this.sessionLogs,
   });
 
   factory AdminMetrics.fromJson(Map<String, dynamic> json) {
@@ -485,9 +534,15 @@ class AdminMetrics {
       helpfulCount: (json['helpful_count'] as num?)?.toInt() ?? 0,
       unhelpfulCount: (json['unhelpful_count'] as num?)?.toInt() ?? 0,
       helpfulRate: (json['helpful_rate'] as num?)?.toDouble() ?? 0.0,
+      totalEstCostUsd: (json['total_est_cost_usd'] as num?)?.toDouble() ?? 0.0,
+      totalEstCostKrw: (json['total_est_cost_krw'] as num?)?.toDouble() ?? 0.0,
       recentQueries: ((json['recent_queries'] as List?) ?? const [])
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
+          .toList(),
+      sessionLogs: ((json['session_logs'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => AdminSessionLog.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
     );
   }
@@ -500,7 +555,10 @@ class AdminMetrics {
   final int helpfulCount;
   final int unhelpfulCount;
   final double helpfulRate;
+  final double totalEstCostUsd;
+  final double totalEstCostKrw;
   final List<Map<String, dynamic>> recentQueries;
+  final List<AdminSessionLog> sessionLogs;
 }
 
 class EvaluationSummary {

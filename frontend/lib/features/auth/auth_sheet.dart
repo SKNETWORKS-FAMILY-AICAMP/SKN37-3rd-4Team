@@ -147,6 +147,77 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
     }
   }
 
+  Future<void> _openNicknameDialog(AuthUser user) async {
+    final ctrl = TextEditingController(text: user.nickname);
+    String? dialogError;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text(
+            '닉네임 변경',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                maxLength: 20,
+                decoration: const InputDecoration(
+                  labelText: '새 닉네임 (2~20자)',
+                  hintText: '예: 분리수거마스터',
+                ),
+              ),
+              if (dialogError != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  dialogError!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.dangerText,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final next = ctrl.text.trim();
+                if (next.length < 2 || next.length > 20) {
+                  setDlgState(() => dialogError = '닉네임은 2~20자 사이로 입력해 주세요.');
+                  return;
+                }
+                try {
+                  await widget.authController.updateNickname(next);
+                  if (ctx.mounted) Navigator.of(ctx).pop(true);
+                } catch (e) {
+                  setDlgState(
+                    () => dialogError = e.toString().replaceFirst('Exception: ', ''),
+                  );
+                }
+              },
+              child: const Text('변경'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('닉네임이 변경되었습니다.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -185,7 +256,7 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
 
     return [
       Text(
-        user.kakaoLinked ? '💛 카카오 연동 계정' : '👤 내 계정',
+        user.kakaoLinked ? '카카오 연동 계정' : '내 계정',
         style: const TextStyle(
           fontSize: 19,
           fontWeight: FontWeight.w800,
@@ -245,6 +316,18 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
                     ],
                   ),
                 ),
+                TextButton.icon(
+                  onPressed: busy ? null : () => _openNicknameDialog(user),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: AppColors.seedGreen,
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 15),
+                  label: const Text(
+                    '닉네임 변경',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
               ],
             ),
             const Padding(
@@ -252,7 +335,7 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
               child: Divider(height: 1),
             ),
             Text(
-              '📍 저장된 동네: $regionLabel',
+              '저장된 동네: $regionLabel',
               style: const TextStyle(
                 fontSize: 13.5,
                 color: AppColors.textPrimary,
@@ -260,7 +343,7 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
             ),
             const SizedBox(height: 6),
             Text(
-              '🏠 공간 커스텀 규칙: ${user.customSpaceName ?? '미설정'} ($rulesCount개)',
+              '공간 커스텀 규칙: ${user.customSpaceName ?? '미설정'} ($rulesCount개)',
               style: const TextStyle(
                 fontSize: 13.5,
                 color: AppColors.textPrimary,
@@ -269,8 +352,8 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
             const SizedBox(height: 6),
             Text(
               user.kakaoLinked
-                  ? '🔗 카카오 로그인: 연동됨'
-                  : '🔗 카카오 로그인: 미연동 (연동 시 카카오로도 로그인 가능)',
+                  ? '카카오 로그인: 연동됨'
+                  : '카카오 로그인: 미연동 (연동 시 카카오로도 로그인 가능)',
               style: TextStyle(
                 fontSize: 13,
                 color: user.kakaoLinked

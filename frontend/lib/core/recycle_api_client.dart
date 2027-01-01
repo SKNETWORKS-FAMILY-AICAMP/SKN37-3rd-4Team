@@ -79,14 +79,23 @@ class RecycleApiClient {
     return jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
   }
 
+  Map<String, String>? _adminHeaders() {
+    return adminApiKey.trim().isNotEmpty
+        ? <String, String>{'X-Admin-Key': adminApiKey.trim()}
+        : null;
+  }
+
   Future<Map<String, dynamic>> _patchJson(
     String path,
-    Map<String, dynamic> body,
-  ) async {
+    Map<String, dynamic> body, [
+    Map<String, String>? extraHeaders,
+  ]) async {
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    if (extraHeaders != null) headers.addAll(extraHeaders);
     final resp = await _client
         .patch(
           _uri(path),
-          headers: _headers({'Content-Type': 'application/json'}),
+          headers: _headers(headers),
           body: jsonEncode(body),
         )
         .timeout(const Duration(seconds: 15));
@@ -94,6 +103,38 @@ class RecycleApiClient {
       throw Exception(_extractErrorDetail(resp, 'PATCH $path 실패'));
     }
     return jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> _putJson(
+    String path,
+    Map<String, dynamic> body, [
+    Map<String, String>? extraHeaders,
+  ]) async {
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    if (extraHeaders != null) headers.addAll(extraHeaders);
+    final resp = await _client
+        .put(
+          _uri(path),
+          headers: _headers(headers),
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (resp.statusCode >= 400) {
+      throw Exception(_extractErrorDetail(resp, 'PUT $path 실패'));
+    }
+    return jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  Future<void> _deleteRequest(
+    String path, [
+    Map<String, String>? extraHeaders,
+  ]) async {
+    final resp = await _client
+        .delete(_uri(path), headers: _headers(extraHeaders))
+        .timeout(const Duration(seconds: 15));
+    if (resp.statusCode >= 400) {
+      throw Exception(_extractErrorDetail(resp, 'DELETE $path 실패'));
+    }
   }
 
   Future<BackendHealth> checkHealth() async {
@@ -457,11 +498,13 @@ class RecycleApiClient {
     String? dong,
     int radiusM = 2000,
     int limit = 50,
+    bool includeExternal = false,
     String lang = 'ko',
   }) async {
     final params = <String, String>{
       'radius_m': '$radiusM',
       'limit': '$limit',
+      'include_external': includeExternal ? 'true' : 'false',
       'lang': lang,
     };
     if (category != null && category != '전체' && category.isNotEmpty) {
@@ -536,13 +579,510 @@ class RecycleApiClient {
   }
 
   Future<AdminMetrics> fetchAdminMetrics() async {
-    final extra = adminApiKey.trim().isNotEmpty
-        ? <String, String>{'X-Admin-Key': adminApiKey.trim()}
-        : null;
-    return AdminMetrics.fromJson(await _getJson('/admin/metrics', null, extra));
+    return AdminMetrics.fromJson(
+      await _getJson('/admin/metrics', null, _adminHeaders()),
+    );
   }
 
   Future<EvaluationSummary> fetchEvaluationSummary() async {
     return EvaluationSummary.fromJson(await _getJson('/catalog/evaluation'));
+  }
+
+  // ────────────────────────────── 공유 공간 & 인증 ──────────────────────────────
+
+  Future<List<SharedSpace>> fetchNearbySpaces({
+    double? lat,
+    double? lng,
+    String query = '',
+    String? province,
+    String? district,
+    int radiusM = 3000,
+    bool verifiedFirst = true,
+  }) async {
+    final params = <String, String>{
+      'radius_m': '$radiusM',
+      'verified_first': verifiedFirst ? 'true' : 'false',
+    };
+    if (lat != null && lng != null) {
+      params['lat'] = '$lat';
+      params['lng'] = '$lng';
+    }
+    if (query.trim().isNotEmpty) params['q'] = query.trim();
+    if (province != null && province.trim().isNotEmpty) {
+      params['province'] = province.trim();
+    }
+    if (district != null && district.trim().isNotEmpty) {
+      params['district'] = district.trim();
+    }
+    final data = await _getJson('/spaces/nearby', params);
+    return ((data['items'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => SharedSpace.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<SharedSpace> fetchSpaceByQr(String qrToken) async {
+    final token = Uri.encodeComponent(qrToken.trim());
+    return SharedSpace.fromJson(await _getJson('/spaces/by-qr/$token'));
+  }
+
+  Future<SharedSpace> fetchSpaceDetail(int spaceId) async {
+    return SharedSpace.fromJson(await _getJson('/spaces/$spaceId'));
+  }
+
+  Future<SharedSpace> createSharedSpace({
+    required String name,
+    required String spaceType,
+    required String address,
+    required String province,
+    required String district,
+    String? neighborhood,
+    double? lat,
+    double? lng,
+    required List<String> rules,
+  }) async {
+    final data = await _postJson('/spaces', {
+      'name': name.trim(),
+      'space_type': spaceType,
+      'address': address.trim(),
+      'province': province.trim(),
+      'district': district.trim(),
+      if (neighborhood != null && neighborhood.trim().isNotEmpty)
+        'neighborhood': neighborhood.trim(),
+      'lat': ?lat,
+      'lng': ?lng,
+      'rules': rules,
+    });
+    return SharedSpace.fromJson(data);
+  }
+
+  Future<SharedSpace> updateSharedSpace(
+    int spaceId, {
+    String? name,
+    String? spaceType,
+    String? address,
+    String? province,
+    String? district,
+    String? neighborhood,
+    double? lat,
+    double? lng,
+    List<String>? rules,
+  }) async {
+    final body = <String, dynamic>{};
+    if (name != null) body['name'] = name.trim();
+    if (spaceType != null) body['space_type'] = spaceType;
+    if (address != null) body['address'] = address.trim();
+    if (province != null) body['province'] = province.trim();
+    if (district != null) body['district'] = district.trim();
+    if (neighborhood != null) body['neighborhood'] = neighborhood.trim();
+    if (lat != null) body['lat'] = lat;
+    if (lng != null) body['lng'] = lng;
+    if (rules != null) body['rules'] = rules;
+    return SharedSpace.fromJson(await _putJson('/spaces/$spaceId', body));
+  }
+
+  Future<void> deleteSharedSpace(int spaceId) async {
+    await _deleteRequest('/spaces/$spaceId');
+  }
+
+  Future<PosterRuleExtractResult> extractRulesFromPoster({
+    required Uint8List imageBytes,
+    required String filename,
+  }) async {
+    final req = http.MultipartRequest('POST', _uri('/spaces/extract-rules'))
+      ..headers.addAll(_headers());
+    req.files.add(
+      http.MultipartFile.fromBytes('image', imageBytes, filename: filename),
+    );
+    final streamed = await _client.send(req).timeout(const Duration(seconds: 60));
+    final body = await streamed.stream.bytesToString();
+    if (streamed.statusCode >= 400) {
+      throw Exception('안내문 AI 추출 실패 (${streamed.statusCode}): $body');
+    }
+    return PosterRuleExtractResult.fromJson(
+      jsonDecode(body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<EmailVerificationStart> requestSpaceEmailVerification(
+    int spaceId,
+    String email,
+  ) async {
+    final data = await _postJson(
+      '/spaces/$spaceId/verify/email/request',
+      {'email': email.trim()},
+    );
+    return EmailVerificationStart.fromJson(data);
+  }
+
+  Future<SharedSpace> confirmSpaceEmailVerification(
+    int spaceId,
+    String code,
+  ) async {
+    final data = await _postJson(
+      '/spaces/$spaceId/verify/email/confirm',
+      {'code': code.trim()},
+    );
+    return SharedSpace.fromJson(data);
+  }
+
+  Future<SharedSpace> submitSpaceEvidenceVerification(
+    int spaceId, {
+    required String evidenceNote,
+    String? evidenceImageB64,
+  }) async {
+    final data = await _postJson('/spaces/$spaceId/verify/evidence', {
+      'evidence_note': evidenceNote.trim(),
+      if (evidenceImageB64 != null && evidenceImageB64.isNotEmpty)
+        'evidence_image_b64': evidenceImageB64,
+    });
+    return SharedSpace.fromJson(data);
+  }
+
+  Future<List<SharedSpace>> fetchMyManagedSpaces() async {
+    final data = await _getJson('/me/managed-spaces');
+    return ((data['items'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => SharedSpace.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<SpaceReport> submitSpaceReport(int spaceId, String message) async {
+    final data = await _postJson('/spaces/$spaceId/reports', {
+      'message': message.trim(),
+    });
+    return SpaceReport.fromJson(data);
+  }
+
+  Future<List<SpaceReport>> fetchSpaceReports(int spaceId) async {
+    final data = await _getJson('/spaces/$spaceId/reports');
+    return ((data['items'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => SpaceReport.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<SpaceReport> resolveSpaceReport(
+    int spaceId,
+    int reportId, {
+    String status = 'resolved',
+    String? managerNote,
+  }) async {
+    final data = await _patchJson('/spaces/$spaceId/reports/$reportId', {
+      'status': status,
+      if (managerNote != null && managerNote.trim().isNotEmpty)
+        'manager_note': managerNote.trim(),
+    });
+    return SpaceReport.fromJson(data);
+  }
+
+  // ────────────────────────────── 내 공간 & 설정 ──────────────────────────────
+
+  Future<({int? activeUserSpaceId, List<UserSpace> items})> fetchMySpaces() async {
+    final data = await _getJson('/me/spaces');
+    return (
+      activeUserSpaceId: (data['active_user_space_id'] as num?)?.toInt(),
+      items: ((data['items'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => UserSpace.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
+  }
+
+  Future<UserSpace> addMySpace({
+    required String label,
+    int? spaceId,
+    String? customSpaceName,
+    List<String> customRules = const [],
+    String? province,
+    String? district,
+    String? neighborhood,
+    double? lat,
+    double? lng,
+    bool activate = true,
+  }) async {
+    final data = await _postJson('/me/spaces', {
+      'label': label.trim(),
+      'space_id': ?spaceId,
+      if (customSpaceName != null && customSpaceName.trim().isNotEmpty)
+        'custom_space_name': customSpaceName.trim(),
+      'custom_rules': customRules,
+      if (province != null && province.trim().isNotEmpty)
+        'province': province.trim(),
+      if (district != null && district.trim().isNotEmpty)
+        'district': district.trim(),
+      if (neighborhood != null && neighborhood.trim().isNotEmpty)
+        'neighborhood': neighborhood.trim(),
+      'lat': ?lat,
+      'lng': ?lng,
+      'activate': activate,
+    });
+    return UserSpace.fromJson(data);
+  }
+
+  Future<UserSpace> updateMySpace(
+    int userSpaceId, {
+    String? label,
+    String? customSpaceName,
+    List<String>? customRules,
+    String? province,
+    String? district,
+    String? neighborhood,
+  }) async {
+    final body = <String, dynamic>{};
+    if (label != null) body['label'] = label.trim();
+    if (customSpaceName != null) body['custom_space_name'] = customSpaceName.trim();
+    if (customRules != null) body['custom_rules'] = customRules;
+    if (province != null) body['province'] = province.trim();
+    if (district != null) body['district'] = district.trim();
+    if (neighborhood != null) body['neighborhood'] = neighborhood.trim();
+    return UserSpace.fromJson(await _patchJson('/me/spaces/$userSpaceId', body));
+  }
+
+  Future<UserSpace> activateMySpace(int userSpaceId) async {
+    final data = await _postJson('/me/spaces/$userSpaceId/activate', const {});
+    return UserSpace.fromJson(data);
+  }
+
+  Future<void> deleteMySpace(int userSpaceId) async {
+    await _deleteRequest('/me/spaces/$userSpaceId');
+  }
+
+  Future<SessionActiveSpaceResult> setSessionActiveSpace(
+    String sessionId,
+    int? spaceId,
+  ) async {
+    final data = await _postJson('/sessions/$sessionId/active-space', {
+      'space_id': spaceId,
+    });
+    return SessionActiveSpaceResult.fromJson(data);
+  }
+
+  Future<UserAppSettings> fetchUserSettings() async {
+    return UserAppSettings.fromJson(await _getJson('/me/settings'));
+  }
+
+  Future<UserAppSettings> updateUserSettings({
+    bool? scheduleNotifyEnabled,
+    String? scheduleNotifyTime,
+    List<String>? scheduleNotifyItems,
+    bool? spaceUpdateNotifyEnabled,
+    bool? gpsAutoSwitchSuggest,
+    bool? managerNotifyEnabled,
+    String? defaultLanguage,
+  }) async {
+    final body = <String, dynamic>{};
+    if (scheduleNotifyEnabled != null) {
+      body['schedule_notify_enabled'] = scheduleNotifyEnabled;
+    }
+    if (scheduleNotifyTime != null) {
+      body['schedule_notify_time'] = scheduleNotifyTime;
+    }
+    if (scheduleNotifyItems != null) {
+      body['schedule_notify_items'] = scheduleNotifyItems;
+    }
+    if (spaceUpdateNotifyEnabled != null) {
+      body['space_update_notify_enabled'] = spaceUpdateNotifyEnabled;
+    }
+    if (gpsAutoSwitchSuggest != null) {
+      body['gps_auto_switch_suggest'] = gpsAutoSwitchSuggest;
+    }
+    if (managerNotifyEnabled != null) {
+      body['manager_notify_enabled'] = managerNotifyEnabled;
+    }
+    if (defaultLanguage != null) {
+      body['default_language'] = defaultLanguage;
+    }
+    return UserAppSettings.fromJson(await _putJson('/me/settings', body));
+  }
+
+  // ────────────────────────────── 분리수거 팁 ──────────────────────────────
+
+  Future<RecyclingTip> fetchRandomTip({
+    String spaceType = 'common',
+    List<int> excludeIds = const [],
+  }) async {
+    final params = <String, String>{'space_type': spaceType};
+    if (excludeIds.isNotEmpty) {
+      params['exclude_ids'] = excludeIds.join(',');
+    }
+    return RecyclingTip.fromJson(await _getJson('/tips/random', params));
+  }
+
+  Future<List<RecyclingTip>> adminListTips({
+    String? category,
+    bool includeInactive = true,
+  }) async {
+    final params = <String, String>{
+      'include_inactive': includeInactive ? 'true' : 'false',
+    };
+    if (category != null && category.isNotEmpty) params['category'] = category;
+    final data = await _getJson('/admin/tips', params, _adminHeaders());
+    return ((data['items'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => RecyclingTip.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<RecyclingTip> adminCreateTip({
+    required String category,
+    required String title,
+    required String body,
+    String? tag,
+    bool isActive = true,
+  }) async {
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    final admin = _adminHeaders();
+    if (admin != null) headers.addAll(admin);
+    final resp = await _client
+        .post(
+          _uri('/admin/tips'),
+          headers: _headers(headers),
+          body: jsonEncode({
+            'category': category,
+            'title': title.trim(),
+            'body': body.trim(),
+            if (tag != null && tag.trim().isNotEmpty) 'tag': tag.trim(),
+            'is_active': isActive,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (resp.statusCode >= 400) {
+      throw Exception(_extractErrorDetail(resp, '팁 등록 실패'));
+    }
+    return RecyclingTip.fromJson(
+      jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+    );
+  }
+
+  Future<RecyclingTip> adminUpdateTip(
+    int tipId, {
+    String? category,
+    String? title,
+    String? body,
+    String? tag,
+    bool? isActive,
+  }) async {
+    final payload = <String, dynamic>{};
+    if (category != null) payload['category'] = category;
+    if (title != null) payload['title'] = title.trim();
+    if (body != null) payload['body'] = body.trim();
+    if (tag != null) payload['tag'] = tag.trim();
+    if (isActive != null) payload['is_active'] = isActive;
+    return RecyclingTip.fromJson(
+      await _putJson('/admin/tips/$tipId', payload, _adminHeaders()),
+    );
+  }
+
+  Future<void> adminDeleteTip(int tipId) async {
+    await _deleteRequest('/admin/tips/$tipId', _adminHeaders());
+  }
+
+  // ────────────────────────────── 고객문의 ──────────────────────────────
+
+  Future<CustomerInquiry> submitInquiry({
+    required String category,
+    required String title,
+    required String content,
+    String? appVersion,
+    String? deviceInfo,
+  }) async {
+    final data = await _postJson('/inquiries', {
+      'category': category,
+      'title': title.trim(),
+      'content': content.trim(),
+      if (appVersion != null && appVersion.trim().isNotEmpty)
+        'app_version': appVersion.trim(),
+      if (deviceInfo != null && deviceInfo.trim().isNotEmpty)
+        'device_info': deviceInfo.trim(),
+    });
+    return CustomerInquiry.fromJson(data);
+  }
+
+  Future<InquiryListResult> fetchMyInquiries() async {
+    return InquiryListResult.fromJson(await _getJson('/me/inquiries'));
+  }
+
+  Future<InquiryListResult> adminListInquiries({String? status}) async {
+    final params = <String, String>{};
+    if (status != null && status.isNotEmpty) params['status'] = status;
+    return InquiryListResult.fromJson(
+      await _getJson('/admin/inquiries', params, _adminHeaders()),
+    );
+  }
+
+  Future<CustomerInquiry> adminUpdateInquiry(
+    int inquiryId, {
+    String? status,
+    String? adminReply,
+  }) async {
+    final body = <String, dynamic>{};
+    if (status != null) body['status'] = status;
+    if (adminReply != null) body['admin_reply'] = adminReply.trim();
+    return CustomerInquiry.fromJson(
+      await _patchJson('/admin/inquiries/$inquiryId', body, _adminHeaders()),
+    );
+  }
+
+  // ────────────────────────────── 관리자 공간 인증 심사 ──────────────────────────────
+
+  Future<AdminVerificationListResult> adminListSpaceVerifications({
+    String? status,
+  }) async {
+    final params = <String, String>{};
+    if (status != null && status.isNotEmpty) params['status'] = status;
+    return AdminVerificationListResult.fromJson(
+      await _getJson('/admin/spaces/verifications', params, _adminHeaders()),
+    );
+  }
+
+  Future<SharedSpace> adminReviewSpaceVerification(
+    int spaceId, {
+    required bool approve,
+    String? rejectionReason,
+  }) async {
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    final admin = _adminHeaders();
+    if (admin != null) headers.addAll(admin);
+    final resp = await _client
+        .post(
+          _uri('/admin/spaces/$spaceId/verify'),
+          headers: _headers(headers),
+          body: jsonEncode({
+            'approve': approve,
+            if (rejectionReason != null && rejectionReason.trim().isNotEmpty)
+              'rejection_reason': rejectionReason.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (resp.statusCode >= 400) {
+      throw Exception(_extractErrorDetail(resp, '공간 인증 심사 실패'));
+    }
+    return SharedSpace.fromJson(
+      jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>,
+    );
+  }
+
+  // ────────────────────────────── 인앱 알림 센터 ──────────────────────────────
+
+  Future<NotificationListResult> fetchMyNotifications({int limit = 50}) async {
+    return NotificationListResult.fromJson(
+      await _getJson('/me/notifications', {'limit': '$limit'}),
+    );
+  }
+
+  Future<AppNotification> markNotificationRead(int notificationId) async {
+    return AppNotification.fromJson(
+      await _patchJson('/me/notifications/$notificationId/read', const {}),
+    );
+  }
+
+  Future<int> markAllNotificationsRead() async {
+    final data = await _postJson('/me/notifications/read-all', const {});
+    return (data['updated_count'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> deleteNotification(int notificationId) async {
+    await _deleteRequest('/me/notifications/$notificationId');
   }
 }

@@ -147,11 +147,17 @@ class _PerformancePageState extends State<PerformancePage> {
                 ),
                 _MetricBox(
                   label: '폴백률',
-                  value: '${(_metrics!.fallbackRate * 100).toStringAsFixed(1)}%',
+                  value: '${_metrics!.fallbackRate.toStringAsFixed(1)}%',
                 ),
                 _MetricBox(
                   label: '도움됨 비율',
-                  value: '${(_metrics!.helpfulRate * 100).toStringAsFixed(1)}%',
+                  value: '${_metrics!.helpfulRate.toStringAsFixed(1)}%',
+                  accent: true,
+                ),
+                _MetricBox(
+                  label: '예상 API 비용',
+                  value:
+                      '₩${_metrics!.totalEstCostKrw.toStringAsFixed(1)}',
                   accent: true,
                 ),
               ],
@@ -208,7 +214,41 @@ class _PerformancePageState extends State<PerformancePage> {
                 ),
               ),
             ],
-            if (_metrics!.recentQueries.isNotEmpty) ...[
+            if (_metrics!.sessionLogs.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  const Text(
+                    '세션별 상담 로그',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '최근 ${_metrics!.sessionLogs.length}개 세션',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              for (final session in _metrics!.sessionLogs)
+                _SessionLogCard(session: session),
+              const SizedBox(height: 4),
+              const Text(
+                '※ 예상 API 비용은 질의·응답 길이, 검색 근거 수, 채널(사진/텍스트) 기준 추정치입니다 (\$0.15/\$0.60 per 1M tokens · 1,450원/USD 기준).',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.textTertiary,
+                  height: 1.4,
+                ),
+              ),
+            ] else if (_metrics!.recentQueries.isNotEmpty) ...[
               const SizedBox(height: 18),
               const Text(
                 '최근 상담 로그',
@@ -263,6 +303,189 @@ class _PerformancePageState extends State<PerformancePage> {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _SessionLogCard extends StatelessWidget {
+  const _SessionLogCard({required this.session});
+
+  final AdminSessionLog session;
+
+  String _shortSessionId(String raw) {
+    if (raw.startsWith('no-session-')) return '단건';
+    return raw.length > 8 ? '#${raw.substring(0, 8)}' : '#$raw';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final regionText =
+        (session.region != null && session.region!.trim().isNotEmpty)
+            ? '${session.region} · '
+            : '';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.borderGray),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.primarySoft,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  _shortSessionId(session.sessionId),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.deepForest,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  session.firstQuery,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '$regionText질의 ${session.turnCount}건 · 평균 ${(session.avgElapsedMs / 1000).toStringAsFixed(2)}s',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.bgSubtle,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppColors.borderGray),
+                  ),
+                  child: Text(
+                    '예상 ₩${session.estCostKrw.toStringAsFixed(1)} (\$${session.estCostUsd.toStringAsFixed(4)})',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.deepForest,
+                    ),
+                  ),
+                ),
+                if (session.fallbackCount > 0)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.dangerBg,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      '폴백 ${session.fallbackCount}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.dangerText,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          children: [
+            const Divider(height: 12, color: AppColors.borderGray),
+            for (var i = 0; i < session.turns.length; i++) ...[
+              if (i > 0) const Divider(height: 14, color: AppColors.borderGray),
+              _TurnRow(index: i + 1, turn: session.turns[i]),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TurnRow extends StatelessWidget {
+  const _TurnRow({required this.index, required this.turn});
+
+  final int index;
+  final Map<String, dynamic> turn;
+
+  @override
+  Widget build(BuildContext context) {
+    final elapsedSec =
+        (((turn['elapsed_ms'] as num?)?.toDouble() ?? 0.0) / 1000)
+            .toStringAsFixed(2);
+    final costKrw =
+        ((turn['est_cost_krw'] as num?)?.toDouble() ?? 0.0).toStringAsFixed(1);
+    final isFallback = turn['is_fallback'] == true;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '#$index',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: AppColors.seedGreen,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                (turn['query'] ?? '').toString(),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 3),
+        Padding(
+          padding: const EdgeInsets.only(left: 22),
+          child: Text(
+            '${turn['item'] ?? '-'} · ${turn['disposal_category'] ?? '-'} · ${turn['channel'] ?? 'chat'} · ${elapsedSec}s · ₩$costKrw${isFallback ? ' · 폴백' : ''}',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: isFallback
+                  ? AppColors.dangerText
+                  : AppColors.textTertiary,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

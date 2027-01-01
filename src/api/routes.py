@@ -126,6 +126,10 @@ from src.services.session_store import (
     set_session_custom_rules,
     update_session_title,
 )
+from src.services.space_service import (
+    get_active_space_context_for_session,
+    get_active_space_context_for_user,
+)
 from src.services.ui_metadata import (
     execute_structured_price_lookup,
     get_facility_metadata,
@@ -227,6 +231,23 @@ def _build_initial_state(
     effective_query, effective_region, effective_facility, custom_space_name, custom_rules = (
         resolve_turn_context(request)
     )
+    active_space: dict[str, Any] | None = None
+    if current_user is not None:
+        active_space = get_active_space_context_for_user(current_user["id"])
+    if active_space is None and request.session_id:
+        active_space = get_active_space_context_for_session(request.session_id)
+
+    if active_space is not None:
+        if not effective_region:
+            sp_prov = (active_space.get("province") or "").strip()
+            sp_dist = (active_space.get("district") or "").strip()
+            if sp_prov and sp_dist:
+                effective_region = f"{sp_prov} {sp_dist}".strip()
+        if not custom_space_name and active_space.get("space_name"):
+            custom_space_name = str(active_space["space_name"])
+        if not custom_rules and active_space.get("rules"):
+            custom_rules = list(active_space["rules"])
+
     if current_user is not None:
         if not effective_region:
             saved_prov = (current_user.get("province") or "").strip()
@@ -1476,3 +1497,8 @@ async def delete_collection_point_endpoint(point_id: int) -> dict[str, bool]:
             detail=f"수거장소 ID({point_id})를 찾을 수 없습니다.",
         )
     return {"deleted": True}
+
+
+from src.api.space_inquiry_routes import space_inquiry_router  # noqa: E402
+
+router.include_router(space_inquiry_router)

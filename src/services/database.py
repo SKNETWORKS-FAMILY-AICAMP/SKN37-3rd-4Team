@@ -34,6 +34,7 @@ sessions_table = Table(
     Column("title", String(200), nullable=True),
     Column("region", String(128), nullable=True),
     Column("facility", String(128), nullable=True),
+    Column("active_space_id", Integer, nullable=True, index=True),
     Column("custom_space_name", String(256), nullable=True),
     Column("custom_rules_json", Text, nullable=False, default="[]"),
     Column("turns_json", Text, nullable=False, default="[]"),
@@ -129,6 +130,125 @@ oauth_states_table = Table(
     Column("created_at", DateTime(timezone=True), nullable=False, index=True),
 )
 
+spaces_table = Table(
+    "spaces",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("owner_user_id", Integer, nullable=False, index=True),
+    Column("name", String(200), nullable=False),
+    Column("space_type", String(32), nullable=False, default="coworking", index=True),
+    Column("address", String(300), nullable=False, default=""),
+    Column("province", String(64), nullable=False, default="", index=True),
+    Column("district", String(64), nullable=False, default="", index=True),
+    Column("neighborhood", String(64), nullable=True),
+    Column("lat", Float, nullable=True, index=True),
+    Column("lng", Float, nullable=True, index=True),
+    Column("rules_json", Text, nullable=False, default="[]"),
+    Column("qr_token", String(64), nullable=False, unique=True, index=True),
+    Column("verification_status", String(32), nullable=False, default="community", index=True),
+    Column("verification_method", String(32), nullable=False, default="none"),
+    Column("verification_email", String(256), nullable=True),
+    Column("verification_code", String(16), nullable=True),
+    Column("verification_code_expires_at", DateTime(timezone=True), nullable=True),
+    Column("evidence_note", Text, nullable=True),
+    Column("evidence_image_b64", Text, nullable=True),
+    Column("rejection_reason", Text, nullable=True),
+    Column("verified_at", DateTime(timezone=True), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, index=True),
+    Column("updated_at", DateTime(timezone=True), nullable=False, index=True),
+)
+
+user_spaces_table = Table(
+    "user_spaces",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("user_id", Integer, nullable=False, index=True),
+    Column("label", String(32), nullable=False, default="직장"),
+    Column("space_id", Integer, nullable=True, index=True),
+    Column("custom_space_name", String(256), nullable=True),
+    Column("custom_rules_json", Text, nullable=False, default="[]"),
+    Column("province", String(64), nullable=True),
+    Column("district", String(64), nullable=True),
+    Column("neighborhood", String(64), nullable=True),
+    Column("lat", Float, nullable=True),
+    Column("lng", Float, nullable=True),
+    Column("is_active", Boolean, nullable=False, default=False, index=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, index=True),
+    Column("updated_at", DateTime(timezone=True), nullable=False, index=True),
+)
+
+space_reports_table = Table(
+    "space_reports",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("space_id", Integer, nullable=False, index=True),
+    Column("reporter_user_id", Integer, nullable=False, index=True),
+    Column("message", Text, nullable=False),
+    Column("status", String(32), nullable=False, default="open", index=True),
+    Column("manager_note", Text, nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, index=True),
+    Column("resolved_at", DateTime(timezone=True), nullable=True),
+)
+
+user_settings_table = Table(
+    "user_settings",
+    metadata,
+    Column("user_id", Integer, primary_key=True),
+    Column("schedule_notify_enabled", Boolean, nullable=False, default=True),
+    Column("schedule_notify_time", String(16), nullable=False, default="18:00"),
+    Column("schedule_notify_items_json", Text, nullable=False, default='["재활용품", "일반쓰레기"]'),
+    Column("space_update_notify_enabled", Boolean, nullable=False, default=True),
+    Column("gps_auto_switch_suggest", Boolean, nullable=False, default=True),
+    Column("manager_notify_enabled", Boolean, nullable=False, default=True),
+    Column("default_language", String(16), nullable=False, default="auto"),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+inquiries_table = Table(
+    "inquiries",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("user_id", Integer, nullable=True, index=True),
+    Column("category", String(32), nullable=False, default="other", index=True),
+    Column("title", String(200), nullable=False),
+    Column("content", Text, nullable=False),
+    Column("contact_email", String(256), nullable=True),
+    Column("app_version", String(32), nullable=True),
+    Column("device_info", String(128), nullable=True),
+    Column("status", String(32), nullable=False, default="open", index=True),
+    Column("admin_reply", Text, nullable=True),
+    Column("replied_at", DateTime(timezone=True), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, index=True),
+    Column("updated_at", DateTime(timezone=True), nullable=False, index=True),
+)
+
+recycling_tips_table = Table(
+    "recycling_tips",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("category", String(32), nullable=False, default="common", index=True),
+    Column("title", String(200), nullable=False),
+    Column("body", Text, nullable=False),
+    Column("tag", String(64), nullable=True),
+    Column("is_active", Boolean, nullable=False, default=True, index=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, index=True),
+    Column("updated_at", DateTime(timezone=True), nullable=False, index=True),
+)
+
+notifications_table = Table(
+    "notifications",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("user_id", Integer, nullable=False, index=True),
+    Column("notif_type", String(32), nullable=False, default="system", index=True),
+    Column("title", String(200), nullable=False),
+    Column("body", Text, nullable=False),
+    Column("link_type", String(32), nullable=True),
+    Column("link_id", Integer, nullable=True),
+    Column("is_read", Boolean, nullable=False, default=False, index=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, index=True),
+)
+
 _engine_lock = Lock()
 _engines: dict[str, Engine] = {}
 _initialized_urls: set[str] = set()
@@ -152,7 +272,7 @@ def _ensure_missing_columns(engine: Engine) -> None:
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())
     migrations = {
-        "sessions": [("title", "VARCHAR(200)"), ("user_id", "INTEGER")],
+        "sessions": [("title", "VARCHAR(200)"), ("user_id", "INTEGER"), ("active_space_id", "INTEGER")],
         "chat_logs": [("answer_json", "TEXT"), ("user_id", "INTEGER")],
         "feedback": [("user_id", "INTEGER")],
         "users": [("kakao_id", "VARCHAR(128)")],
