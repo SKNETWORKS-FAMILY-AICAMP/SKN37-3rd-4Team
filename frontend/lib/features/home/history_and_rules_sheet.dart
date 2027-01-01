@@ -14,6 +14,7 @@ class HistoryAndRulesSheet extends StatefulWidget {
     required this.onLoadSession,
     required this.onDeletedSession,
     this.onRulesUpdated,
+    this.rulesOnly = false,
   });
 
   final RecycleApiClient apiClient;
@@ -23,6 +24,7 @@ class HistoryAndRulesSheet extends StatefulWidget {
       onLoadSession;
   final void Function(String sessionId) onDeletedSession;
   final VoidCallback? onRulesUpdated;
+  final bool rulesOnly;
 
   @override
   State<HistoryAndRulesSheet> createState() => _HistoryAndRulesSheetState();
@@ -55,8 +57,9 @@ class _HistoryAndRulesSheetState extends State<HistoryAndRulesSheet> {
   Future<void> _loadData() async {
     setState(() => _loading = true);
     try {
-      final list =
-          await widget.apiClient.listSessions(query: _searchController.text);
+      final list = widget.rulesOnly
+          ? const <SessionSummary>[]
+          : await widget.apiClient.listSessions(query: _searchController.text);
       CustomRulesData? custom;
       try {
         custom = await widget.apiClient.getCustomRules(widget.currentSessionId);
@@ -94,6 +97,106 @@ class _HistoryAndRulesSheetState extends State<HistoryAndRulesSheet> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.rulesOnly) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          4,
+          20,
+          MediaQuery.of(context).viewInsets.bottom + 24,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '현재 세션 커스텀 규칙',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                  letterSpacing: -0.3,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                '이 대화 세션에만 임시로 적용할 우리 아파트·건물 규칙을 입력할 수 있어요.',
+                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      color: AppColors.seedGreen,
+                    ),
+                  ),
+                )
+              else ...[
+                TextField(
+                  controller: _spaceNameController,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: '공간명 (예: OO아파트 101동)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _rulesController,
+                  minLines: 3,
+                  maxLines: 6,
+                  decoration: const InputDecoration(
+                    labelText: '규칙 입력 (줄바꿈 구분)',
+                    hintText: '투명페트병은 수요일에만 배출\n우유팩은 1층 별도함 사용',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    OutlinedButton(
+                      onPressed: () async {
+                        await widget.apiClient
+                            .clearCustomRules(widget.currentSessionId);
+                        _spaceNameController.clear();
+                        _rulesController.clear();
+                        widget.onRulesUpdated?.call();
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('세션 규칙이 초기화되었습니다.')),
+                        );
+                      },
+                      child: const Text('초기화'),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () async {
+                          if (_rulesController.text.trim().isEmpty) return;
+                          await widget.apiClient.saveCustomRules(
+                            sessionId: widget.currentSessionId,
+                            rawText: _rulesController.text,
+                            spaceName: _spaceNameController.text,
+                          );
+                          widget.onRulesUpdated?.call();
+                          if (!context.mounted) return;
+                          Navigator.of(context).pop();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('세션 커스텀 규칙이 저장되었습니다.')),
+                          );
+                        },
+                        child: const Text('규칙 저장'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.78,

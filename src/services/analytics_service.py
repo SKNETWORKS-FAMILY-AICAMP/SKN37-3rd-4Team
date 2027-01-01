@@ -134,6 +134,43 @@ def list_feedback(
     }
 
 
+# 예상 API 호출 비용 추정 기준 (경량 GPT + text-embedding-3-small 기준 참고 추정치)
+_INPUT_PRICE_PER_1M_USD = 0.15
+_OUTPUT_PRICE_PER_1M_USD = 0.60
+_EMBED_PRICE_PER_1M_USD = 0.02
+_USD_TO_KRW = 1450.0
+
+
+def _estimate_turn_cost(
+    *,
+    query: str,
+    answer_json: str,
+    citation_count: int,
+    channel: str,
+    is_fallback: bool,
+) -> dict[str, Any]:
+    """실제 토큰 과금 로그가 없는 구간에서 텍스트 길이·근거 수·채널 기반으로 예상 비용을 산출."""
+    query_tokens = max(int(len(query or "") * 0.7), 12)
+    output_tokens = max(int(len(answer_json or "") * 0.7), 80 if is_fallback else 180)
+    # 시스템 프롬프트 + 파싱/가드 오버헤드 + 검색 청크 컨텍스트
+    rag_context_tokens = 1200 + max(int(citation_count), 0) * 380
+    vision_tokens = 1100 if (channel or "").lower() == "vision" else 0
+    input_tokens = query_tokens + rag_context_tokens + vision_tokens
+
+    cost_usd = (
+        (input_tokens / 1_000_000) * _INPUT_PRICE_PER_1M_USD
+        + (output_tokens / 1_000_000) * _OUTPUT_PRICE_PER_1M_USD
+        + (query_tokens / 1_000_000) * _EMBED_PRICE_PER_1M_USD
+    )
+    cost_krw = cost_usd * _USD_TO_KRW
+    return {
+        "est_input_tokens": input_tokens,
+        "est_output_tokens": output_tokens,
+        "est_cost_usd": round(cost_usd, 6),
+        "est_cost_krw": round(cost_krw, 2),
+    }
+
+
 def get_admin_metrics(recent_limit: int = 20) -> dict[str, Any]:
     engine = get_engine()
     with engine.connect() as conn:
@@ -180,11 +217,13 @@ def get_admin_metrics(recent_limit: int = 20) -> dict[str, Any]:
             .limit(10)
         ).all()
 
-        recent_rows = conn.execute(
+        all_log_rows = conn.execute(
             select(chat_logs_table)
             .order_by(chat_logs_table.c.created_at.desc(), chat_logs_table.c.id.desc())
-            .limit(recent_limit)
+            .limit(300)
         ).all()
+
+        recent_rows = all_log_rows[:recent_limit]
 
         unhelpful_rows = conn.execute(
             select(feedback_table)
@@ -192,6 +231,65 @@ def get_admin_metrics(recent_limit: int = 20) -> dict[str, Any]:
             .order_by(feedback_table.c.created_at.desc(), feedback_table.c.id.desc())
             .limit(recent_limit)
         ).all()
+
+    # 세션별 그룹화 및 예상 API 비용 집계
+    session_buckets: dict[str, list[dict[str, Any]]] = {}
+    session_order: list[str] = []
+    total_est_cost_usd = 0.0
+
+    for row in all_log_rows:
+        cost = _estimate_turn_cost(
+            query=row.query or "",
+            answer_json=row.answer_json or "",
+            citation_count=int(row.citation_count or 0),
+            channel=row.channel or "chat",
+            is_fallback=bool(row.is_fallback),
+        )
+        total_est_cost_usd += cost["est_cost_usd"]
+
+        sid = (row.session_id or "").strip() or f"no-session-{row.id}"
+        if sid not in session_buckets:
+            session_buckets[sid] = []
+            session_order.append(sid)
+        session_buckets[sid].append(
+            {
+                "id": row.id,
+                "session_id": row.session_id,
+                "query": row.query,
+                "region": row.region,
+                "item": row.item,
+                "disposal_category": row.disposal_category,
+                "is_fallback": bool(row.is_fallback),
+                "citation_count": int(row.citation_count),
+                "elapsed_ms": float(row.elapsed_ms),
+                "channel": row.channel,
+                "created_at": _iso_or_str(row.created_at),
+                **cost,
+            }
+        )
+
+    session_logs: list[dict[str, Any]] = []
+    for sid in session_order[:recent_limit]:
+        turns_desc = session_buckets[sid]
+        turns_asc = list(reversed(turns_desc))
+        s_cost_usd = sum(t["est_cost_usd"] for t in turns_asc)
+        s_elapsed = sum(t["elapsed_ms"] for t in turns_asc) / len(turns_asc)
+        s_fallbacks = sum(1 for t in turns_asc if t["is_fallback"])
+        s_region = next((t["region"] for t in turns_desc if t.get("region")), None)
+        session_logs.append(
+            {
+                "session_id": sid,
+                "region": s_region,
+                "turn_count": len(turns_asc),
+                "fallback_count": s_fallbacks,
+                "avg_elapsed_ms": round(s_elapsed, 1),
+                "est_cost_usd": round(s_cost_usd, 6),
+                "est_cost_krw": round(s_cost_usd * _USD_TO_KRW, 2),
+                "first_query": turns_asc[0]["query"],
+                "last_activity_at": turns_desc[0]["created_at"],
+                "turns": turns_asc,
+            }
+        )
 
     total_feedback = helpful_count + unhelpful_count
     return {
@@ -203,6 +301,8 @@ def get_admin_metrics(recent_limit: int = 20) -> dict[str, Any]:
         "helpful_count": helpful_count,
         "unhelpful_count": unhelpful_count,
         "helpful_rate": round((helpful_count / total_feedback) * 100, 1) if total_feedback else 0.0,
+        "total_est_cost_usd": round(total_est_cost_usd, 6),
+        "total_est_cost_krw": round(total_est_cost_usd * _USD_TO_KRW, 2),
         "top_regions": [{"region": row.region, "count": int(row.cnt)} for row in region_rows],
         "recent_queries": [
             {
@@ -220,6 +320,7 @@ def get_admin_metrics(recent_limit: int = 20) -> dict[str, Any]:
             }
             for row in recent_rows
         ],
+        "session_logs": session_logs,
         "recent_unhelpful": [
             {
                 "id": row.id,

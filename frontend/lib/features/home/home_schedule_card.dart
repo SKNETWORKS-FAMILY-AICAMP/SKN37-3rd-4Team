@@ -163,12 +163,12 @@ class _HomeScheduleCardState extends State<HomeScheduleCard> {
 
     final todayItems = sched.categories.where((c) => c.today).toList();
     final compactChips = sched.categories.map((c) {
-      final icon = !c.known
-          ? '❓'
+      final status = !c.known
+          ? '미확인'
           : c.today
-              ? '✅'
-              : '⏳';
-      return '${c.label} $icon';
+              ? '오늘 배출'
+              : '예정';
+      return '${c.label}($status)';
     }).join(' · ');
 
     if (!_expanded) {
@@ -337,7 +337,7 @@ class _HomeScheduleCardState extends State<HomeScheduleCard> {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
-                '🔔 오늘 배출 일정: ${todayItems.map((c) => '${c.label}(${c.time ?? ''})').join(' · ')}',
+                '오늘 배출 일정: ${todayItems.map((c) => '${c.label}(${c.time ?? ''})').join(' · ')}',
                 style: const TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,

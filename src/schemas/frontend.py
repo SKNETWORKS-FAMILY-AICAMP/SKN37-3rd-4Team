@@ -326,8 +326,11 @@ class AdminMetricsResponse(BaseModel):
     helpful_count: int = 0
     unhelpful_count: int = 0
     helpful_rate: float = 0.0
+    total_est_cost_usd: float = 0.0
+    total_est_cost_krw: float = 0.0
     top_regions: list[dict[str, Any]] = Field(default_factory=list)
     recent_queries: list[dict[str, Any]] = Field(default_factory=list)
+    session_logs: list[dict[str, Any]] = Field(default_factory=list)
     recent_unhelpful: list[FeedbackDetailEntry] = Field(default_factory=list)
 
 

@@ -8,16 +8,16 @@ import '../../core/recycle_api_client.dart';
 import '../easter_eggs/easter_egg.dart';
 
 const Map<String, String> chatLanguageLabels = {
-  'auto': '🌐 자동 (Auto)',
-  'ko': '🇰🇷 한국어',
-  'en': '🇺🇸 English',
-  'zh-CN': '🇨🇳 中文(简体)',
-  'zh-TW': '🇹🇼 中文(繁體)',
-  'vi': '🇻🇳 Tiếng Việt',
-  'th': '🇹🇭 ภาษาไทย',
-  'ja': '🇯🇵 日本語',
-  'uz': '🇺🇿 Oʻzbekcha',
-  'ru': '🇷🇺 Русский',
+  'auto': '자동 (Auto)',
+  'ko': '한국어',
+  'en': 'English',
+  'zh-CN': '中文(简体)',
+  'zh-TW': '中文(繁體)',
+  'vi': 'Tiếng Việt',
+  'th': 'ภาษาไทย',
+  'ja': '日本語',
+  'uz': 'Oʻzbekcha',
+  'ru': 'Русский',
 };
 
 enum PhotoSourceOption { camera, gallery, file }

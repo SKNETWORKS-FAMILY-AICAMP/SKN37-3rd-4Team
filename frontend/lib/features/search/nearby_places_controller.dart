@@ -1,11 +1,10 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/location_service.dart';
 import '../../core/recycle_api_client.dart';
 
-/// 주변 특수 폐기물 수거장소 검색, GPS 좌표 조회, 지도 선택 상태를 관리하는 컨트롤러.
+/// 주변 특수 폐기물 수거장소 검색, 자동 GPS 조회, 카카오 API 확장 검색 상태를 관리하는 컨트롤러.
 class NearbyPlacesController extends ChangeNotifier {
   NearbyPlacesController({
     required this.apiClient,
@@ -33,7 +32,7 @@ class NearbyPlacesController extends ChangeNotifier {
 
   String category = '전체';
   String radiusLabel = '2km';
-  bool useCoords = false;
+  bool includeKakao = false;
   bool locatingGps = false;
   LatLng? myGpsCoords;
   String? gpsError;
@@ -63,32 +62,25 @@ class NearbyPlacesController extends ChangeNotifier {
   Future<void> setCategory(
     String value, {
     required RegionSelection region,
-    double? lat,
-    double? lng,
   }) async {
     category = value;
-    await load(region: region, lat: lat, lng: lng);
+    await load(region: region);
   }
 
   Future<void> setRadiusLabel(
     String value, {
     required RegionSelection region,
-    double? lat,
-    double? lng,
   }) async {
     radiusLabel = value;
-    await load(region: region, lat: lat, lng: lng);
+    await load(region: region);
   }
 
-  Future<void> setUseCoords(
+  Future<void> setIncludeKakao(
     bool enabled, {
     required RegionSelection region,
-    double? lat,
-    double? lng,
   }) async {
-    useCoords = enabled;
-    if (!enabled) myGpsCoords = null;
-    await load(region: region, lat: lat, lng: lng);
+    includeKakao = enabled;
+    await load(region: region);
   }
 
   Future<void> load({
@@ -101,15 +93,19 @@ class NearbyPlacesController extends ChangeNotifier {
     selectedPoint = null;
     _notifyIfAlive();
 
+    final queryLat = lat ?? myGpsCoords?.latitude;
+    final queryLng = lng ?? myGpsCoords?.longitude;
+
     try {
       final res = await apiClient.fetchNearbyCollectionPoints(
         category: category,
-        lat: useCoords ? lat : null,
-        lng: useCoords ? lng : null,
+        lat: queryLat,
+        lng: queryLng,
         region: region.regionText,
         dong: region.neighborhood,
         radiusM: radii[radiusLabel] ?? 2000,
         limit: 80,
+        includeExternal: includeKakao,
       );
       if (_disposed) return;
       result = res;
@@ -123,7 +119,11 @@ class NearbyPlacesController extends ChangeNotifier {
     }
   }
 
-  Future<GpsCoordinates?> useMyGps({required RegionSelection region}) async {
+  /// 탭 진입 시 자동으로 내 위치를 확인하고, GPS 실패 시 선택 지역 기준으로 자연스럽게 폴백합니다.
+  Future<GpsCoordinates?> useMyGps({
+    required RegionSelection region,
+    bool silentOnError = false,
+  }) async {
     locatingGps = true;
     gpsError = null;
     _notifyIfAlive();
@@ -132,7 +132,6 @@ class NearbyPlacesController extends ChangeNotifier {
       final fetcher = locationFetcher ?? fetchCurrentGpsCoordinates;
       final coords = await fetcher();
       if (_disposed) return null;
-      useCoords = true;
       myGpsCoords = LatLng(coords.lat, coords.lng);
       locatingGps = false;
       _notifyIfAlive();
@@ -141,32 +140,12 @@ class NearbyPlacesController extends ChangeNotifier {
     } catch (e) {
       if (_disposed) return null;
       locatingGps = false;
-      gpsError = '$e';
+      if (!silentOnError) {
+        gpsError = '$e';
+      }
       _notifyIfAlive();
+      await load(region: region);
       return null;
     }
-  }
-
-  Future<int?> uploadCsv({
-    required RegionSelection region,
-    double? lat,
-    double? lng,
-  }) async {
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['csv'],
-    );
-    if (files.isEmpty) {
-      return null;
-    }
-    final file = files.first;
-    final bytes = await file.readAsBytes();
-    final count = await apiClient.importCollectionPointsCsv(
-      bytes: bytes,
-      filename: file.name,
-      defaultCategory: category == '전체' ? null : category,
-    );
-    await load(region: region, lat: lat, lng: lng);
-    return count;
   }
 }

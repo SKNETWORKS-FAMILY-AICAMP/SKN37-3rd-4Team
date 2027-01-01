@@ -224,7 +224,13 @@ class AppTheme {
       chipTheme: ChipThemeData(
         backgroundColor: AppColors.bgInput,
         selectedColor: AppColors.primarySoft,
-        side: const BorderSide(color: Colors.transparent),
+        showCheckmark: false,
+        side: WidgetStateBorderSide.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return const BorderSide(color: AppColors.seedGreen, width: 1.1);
+          }
+          return const BorderSide(color: Colors.transparent);
+        }),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
         ),
@@ -233,7 +239,7 @@ class AppTheme {
           fontSize: 13,
           fontWeight: FontWeight.w600,
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: AppColors.textPrimary,

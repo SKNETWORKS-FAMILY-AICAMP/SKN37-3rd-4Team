@@ -3,14 +3,16 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/app_theme.dart';
 import 'core/recycle_api_client.dart';
+import 'features/admin/admin_management_tabs.dart';
 import 'features/performance/performance_page.dart';
 
-/// 운영자/개발자 전용 Re:Cycle All 성능·모니터링 독립 앱 진입점.
+/// 운영자/개발자 전용 Re:Cycle All 통합 관리 독립 앱 진입점.
 ///
-/// 실행/빌드 예시:
-/// - 웹 실행: `flutter run -d chrome -t lib/admin_main.dart --dart-define=ADMIN_API_KEY=<키>`
-/// - 웹 빌드: `flutter build web --release -t lib/admin_main.dart -o build/admin_web --dart-define=API_BASE_URL=<주소> --dart-define=ADMIN_API_KEY=<키>`
-/// - APK 빌드: `flutter build apk --release --flavor admin -t lib/admin_main.dart --dart-define=API_BASE_URL=<주소> --dart-define=ADMIN_API_KEY=<키>`
+/// 4개 관리 탭:
+/// 1) 성능 현황 (RAG 지표·평가)
+/// 2) 공간 인증 승인 (공유 공간 증빙 심사)
+/// 3) 분리수거 팁 관리 (추가 · 수정 · 삭제 · 노출 토글)
+/// 4) 고객문의 관리 (목록 · 필터 · 답변 등록)
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(
@@ -56,6 +58,7 @@ class AdminShellPage extends StatefulWidget {
 class _AdminShellPageState extends State<AdminShellPage> {
   BackendHealth? _health;
   bool _checkingHealth = true;
+  int _tabIndex = 0;
   int _reloadTick = 0;
 
   @override
@@ -179,8 +182,7 @@ class _AdminShellPageState extends State<AdminShellPage> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                  color:
-                      ok ? AppColors.statusHealthyBg : AppColors.dangerBg,
+                  color: ok ? AppColors.statusHealthyBg : AppColors.dangerBg,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Row(
@@ -196,12 +198,12 @@ class _AdminShellPageState extends State<AdminShellPage> {
                     const SizedBox(width: 5),
                     Text(
                       _checkingHealth
-                          ? 'API 확인중'
+                          ? '확인중'
                           : ok
-                              ? '정상 (Chroma ${_health!.collectionCount})'
-                              : 'API 미연결',
+                              ? '연결됨'
+                              : '미연결',
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: ok
                             ? AppColors.statusHealthy
@@ -217,13 +219,64 @@ class _AdminShellPageState extends State<AdminShellPage> {
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: PerformancePage(
-            key: ValueKey(_reloadTick),
-            apiClient: widget.apiClient,
-            clientLatencies: const [],
-            clientFallbackCount: 0,
+          constraints: const BoxConstraints(maxWidth: 1040),
+          child: IndexedStack(
+            index: _tabIndex,
+            children: [
+              PerformancePage(
+                key: ValueKey('perf-$_reloadTick'),
+                apiClient: widget.apiClient,
+                clientLatencies: const [],
+                clientFallbackCount: 0,
+              ),
+              AdminSpaceVerificationsTab(
+                key: ValueKey('verif-$_reloadTick'),
+                apiClient: widget.apiClient,
+              ),
+              AdminTipsManagementTab(
+                key: ValueKey('tips-$_reloadTick'),
+                apiClient: widget.apiClient,
+              ),
+              AdminInquiriesTab(
+                key: ValueKey('inq-$_reloadTick'),
+                apiClient: widget.apiClient,
+              ),
+            ],
           ),
+        ),
+      ),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: AppColors.bgCanvas,
+          border: Border(
+            top: BorderSide(color: AppColors.borderGray, width: 1),
+          ),
+        ),
+        child: NavigationBar(
+          selectedIndex: _tabIndex,
+          onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.analytics_outlined),
+              selectedIcon: Icon(Icons.analytics_rounded),
+              label: '성능 현황',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.verified_outlined),
+              selectedIcon: Icon(Icons.verified_rounded),
+              label: '공간 인증',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.tips_and_updates_outlined),
+              selectedIcon: Icon(Icons.tips_and_updates_rounded),
+              label: '팁 관리',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.support_agent_outlined),
+              selectedIcon: Icon(Icons.support_agent_rounded),
+              label: '고객문의',
+            ),
+          ],
         ),
       ),
     );

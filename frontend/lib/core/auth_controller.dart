@@ -237,6 +237,23 @@ class AuthController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<AuthUser> updateNickname(String nickname) async {
+    final cleaned = nickname.trim();
+    if (cleaned.length < 2 || cleaned.length > 20) {
+      throw Exception('닉네임은 2~20자 사이로 입력해 주세요.');
+    }
+    busy = true;
+    _notifyIfAlive();
+    try {
+      user = await apiClient.updateUserPreferences(nickname: cleaned);
+      _notifyIfAlive();
+      return user!;
+    } finally {
+      busy = false;
+      _notifyIfAlive();
+    }
+  }
+
   Future<void> refreshProfile() async {
     if (apiClient.authToken == null || apiClient.authToken!.isEmpty) return;
     try {

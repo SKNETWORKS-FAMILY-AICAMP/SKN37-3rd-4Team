@@ -21,6 +21,11 @@ class ChatSection extends StatefulWidget {
     this.photoPicker,
     this.onSessionIdChanged,
     this.onRulesUpdated,
+    this.activeSpaceName,
+    this.activeSpaceRuleCount = 0,
+    this.defaultLanguage,
+    this.onTapActiveSpace,
+    this.showComposer = true,
   });
 
   final RecycleApiClient apiClient;
@@ -30,12 +35,17 @@ class ChatSection extends StatefulWidget {
   final PhotoPickerHandler? photoPicker;
   final ValueChanged<String>? onSessionIdChanged;
   final VoidCallback? onRulesUpdated;
+  final String? activeSpaceName;
+  final int activeSpaceRuleCount;
+  final String? defaultLanguage;
+  final VoidCallback? onTapActiveSpace;
+  final bool showComposer;
 
   @override
-  State<ChatSection> createState() => _ChatSectionState();
+  State<ChatSection> createState() => ChatSectionState();
 }
 
-class _ChatSectionState extends State<ChatSection> {
+class ChatSectionState extends State<ChatSection> {
   final TextEditingController _queryController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   late final ChatController _controller;
@@ -46,6 +56,40 @@ class _ChatSectionState extends State<ChatSection> {
     '우리 동네 배출 요일을 알려줘.',
   ];
 
+  String get currentSessionId => _controller.sessionId;
+
+  void loadExternalSession(String sessionId, List<UiChatMessage> loaded) {
+    _controller.loadSession(sessionId, loaded);
+    widget.onSessionIdChanged?.call(sessionId);
+    _scrollToBottom();
+  }
+
+  void handleExternalDeletedSession(String sessionId) {
+    _controller.handleDeletedSession(sessionId);
+    widget.onSessionIdChanged?.call(_controller.sessionId);
+  }
+
+  void startNewChat() {
+    _controller.resetChat();
+    widget.onSessionIdChanged?.call(_controller.sessionId);
+  }
+
+  /// 외부(메인 셸 모핑 위젯)에서 실제 채팅 입력창을 직접 렌더링할 때 사용합니다.
+  Widget buildComposerBar({bool decorated = false}) {
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) => ChatComposerBar(
+        controller: _queryController,
+        selectedLang: _controller.selectedLang,
+        isSending: _controller.isSending,
+        onSelectLang: _controller.setLanguage,
+        onPickPhoto: _pickPhoto,
+        onSend: () => _sendQuery(),
+        decorated: decorated,
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -55,9 +99,22 @@ class _ChatSectionState extends State<ChatSection> {
       onMeasuredTurn: widget.onMeasuredTurn,
       photoPicker: widget.photoPicker,
     );
+    if (widget.defaultLanguage != null && widget.defaultLanguage!.isNotEmpty) {
+      _controller.setLanguage(widget.defaultLanguage!);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.onSessionIdChanged?.call(_controller.sessionId);
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.defaultLanguage != null &&
+        widget.defaultLanguage != oldWidget.defaultLanguage &&
+        widget.defaultLanguage!.isNotEmpty) {
+      _controller.setLanguage(widget.defaultLanguage!);
+    }
   }
 
   @override
@@ -186,6 +243,7 @@ class _ChatSectionState extends State<ChatSection> {
         apiClient: widget.apiClient,
         currentSessionId: _controller.sessionId,
         hasMessages: _controller.messages.isNotEmpty,
+        rulesOnly: true,
         onLoadSession: (sid, loaded) {
           _controller.loadSession(sid, loaded);
           widget.onSessionIdChanged?.call(sid);
@@ -213,9 +271,10 @@ class _ChatSectionState extends State<ChatSection> {
         return Column(
           children: [
             _ChatHeaderBar(
-              selectedLang: _controller.selectedLang,
+              activeSpaceName: widget.activeSpaceName,
+              activeSpaceRuleCount: widget.activeSpaceRuleCount,
               isSending: isSending,
-              onSelectLang: _controller.setLanguage,
+              onTapActiveSpace: widget.onTapActiveSpace,
               onOpenHistory: _openHistoryAndRulesSheet,
               onResetChat: () {
                 _controller.resetChat();
@@ -426,12 +485,17 @@ class _ChatSectionState extends State<ChatSection> {
                         onSendPhotoOnly: () => _sendQuery(null, true),
                         onClear: _controller.clearPendingImage,
                       ),
-                    _ChatComposerBar(
-                      controller: _queryController,
-                      isSending: isSending,
-                      onPickPhoto: _pickPhoto,
-                      onSend: () => _sendQuery(),
-                    ),
+                    if (widget.showComposer)
+                      ChatComposerBar(
+                        controller: _queryController,
+                        selectedLang: _controller.selectedLang,
+                        isSending: isSending,
+                        onSelectLang: _controller.setLanguage,
+                        onPickPhoto: _pickPhoto,
+                        onSend: () => _sendQuery(),
+                      )
+                    else
+                      const SizedBox(height: ChatComposerBar.reservedHeight),
                   ],
                 ),
               ),
@@ -489,56 +553,59 @@ class _PhotoOptionTile extends StatelessWidget {
 
 class _ChatHeaderBar extends StatelessWidget {
   const _ChatHeaderBar({
-    required this.selectedLang,
+    required this.activeSpaceName,
+    required this.activeSpaceRuleCount,
     required this.isSending,
-    required this.onSelectLang,
+    required this.onTapActiveSpace,
     required this.onOpenHistory,
     required this.onResetChat,
   });
 
-  final String selectedLang;
+  final String? activeSpaceName;
+  final int activeSpaceRuleCount;
   final bool isSending;
-  final ValueChanged<String> onSelectLang;
+  final VoidCallback? onTapActiveSpace;
   final VoidCallback onOpenHistory;
   final VoidCallback onResetChat;
 
   @override
   Widget build(BuildContext context) {
+    final hasSpace = activeSpaceName != null && activeSpaceName!.trim().isNotEmpty;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      padding: const EdgeInsets.fromLTRB(16, 9, 16, 9),
       child: Row(
         children: [
-          const Expanded(
-            child: Text(
-              '분리배출 상담',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
-                letterSpacing: -0.3,
-              ),
-            ),
-          ),
-          PopupMenuButton<String>(
-            enabled: !isSending,
-            initialValue: selectedLang,
-            onSelected: onSelectLang,
-            itemBuilder: (_) => chatLanguageLabels.entries
-                .map((e) => PopupMenuItem(value: e.key, child: Text(e.value)))
-                .toList(),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.bgInput,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Text(
-                chatLanguageLabels[selectedLang] ?? '🌐 자동',
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
-                ),
+          Expanded(
+            child: InkWell(
+              onTap: onTapActiveSpace,
+              borderRadius: BorderRadius.circular(10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    hasSpace
+                        ? Icons.apartment_rounded
+                        : Icons.chat_bubble_outline_rounded,
+                    size: 16,
+                    color: AppColors.seedGreen,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      hasSpace
+                          ? '$activeSpaceName · 규칙 $activeSpaceRuleCount건'
+                          : '분리배출 AI 상담',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -556,13 +623,13 @@ class _ChatHeaderBar extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    Icons.history_rounded,
+                    Icons.rule_folder_outlined,
                     size: 14,
                     color: AppColors.textSecondary,
                   ),
                   SizedBox(width: 4),
                   Text(
-                    '기록·규칙',
+                    '세션 규칙',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
@@ -715,113 +782,185 @@ class _PendingImagePreview extends StatelessWidget {
   }
 }
 
-class _ChatComposerBar extends StatelessWidget {
-  const _ChatComposerBar({
+/// 2단 구성 채팅 입력창 (1행: 전체 폭 입력창 / 2행: 사진·언어 칩 + 전송 버튼).
+class ChatComposerBar extends StatelessWidget {
+  const ChatComposerBar({
+    super.key,
     required this.controller,
+    required this.selectedLang,
     required this.isSending,
+    required this.onSelectLang,
     required this.onPickPhoto,
     required this.onSend,
+    this.decorated = true,
   });
 
+  static const double capsuleRadius = 26.0;
+  static const double capsuleHeight = 100.0;
+  static const double reservedHeight = 118.0;
+
   final TextEditingController controller;
+  final String selectedLang;
   final bool isSending;
+  final ValueChanged<String> onSelectLang;
   final VoidCallback onPickPhoto;
   final VoidCallback onSend;
+  final bool decorated;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-      decoration: const BoxDecoration(
-        color: AppColors.bgCanvas,
-        border: Border(top: BorderSide(color: AppColors.borderGray, width: 1)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Tooltip(
-            message: '사진 첨부',
-            child: InkWell(
-              onTap: isSending ? null : onPickPhoto,
-              borderRadius: BorderRadius.circular(22),
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: const BoxDecoration(
-                  color: AppColors.bgInput,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.add_photo_alternate_outlined,
-                  size: 20,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ),
+    final langChipLabel = (chatLanguageLabels[selectedLang] ?? '자동')
+        .replaceAll(' (Auto)', '');
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: controller,
+          enabled: !isSending,
+          minLines: 1,
+          maxLines: 4,
+          textInputAction: TextInputAction.send,
+          onSubmitted: (_) => onSend(),
+          style: const TextStyle(
+            fontSize: 15,
+            color: AppColors.textPrimary,
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              enabled: !isSending,
-              minLines: 1,
-              maxLines: 4,
-              textInputAction: TextInputAction.send,
-              onSubmitted: (_) => onSend(),
-              style: const TextStyle(
-                fontSize: 14.5,
-                color: AppColors.textPrimary,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                filled: true,
-                fillColor: AppColors.bgInput,
-                hintText: '분리배출 질문 입력 (다국어 가능)',
-                hintStyle: const TextStyle(
-                  fontSize: 14,
-                  color: AppColors.textTertiary,
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(22),
-                  borderSide: BorderSide.none,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(22),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(22),
-                  borderSide: const BorderSide(
-                    color: AppColors.seedGreen,
-                    width: 1.2,
+          decoration: const InputDecoration(
+            isDense: true,
+            filled: false,
+            hintText: '분리배출 질문 입력 (다국어 가능)',
+            hintStyle: TextStyle(
+              fontSize: 14.5,
+              color: AppColors.textTertiary,
+            ),
+            contentPadding: EdgeInsets.fromLTRB(18, 14, 18, 6),
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 2, 10, 10),
+          child: Row(
+            children: [
+              Tooltip(
+                message: '사진 첨부',
+                child: InkWell(
+                  onTap: isSending ? null : onPickPhoto,
+                  borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.bgCanvas,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: AppColors.borderGray),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.add_photo_alternate_outlined,
+                          size: 16,
+                          color: AppColors.textSecondary,
+                        ),
+                        SizedBox(width: 5),
+                        Text(
+                          '사진',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          InkWell(
-            onTap: isSending ? null : onSend,
-            borderRadius: BorderRadius.circular(22),
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: isSending ? AppColors.textDisabled : AppColors.seedGreen,
-                shape: BoxShape.circle,
+              const SizedBox(width: 8),
+              PopupMenuButton<String>(
+                enabled: !isSending,
+                initialValue: selectedLang,
+                onSelected: onSelectLang,
+                itemBuilder: (_) => chatLanguageLabels.entries
+                    .map((e) => PopupMenuItem(value: e.key, child: Text(e.value)))
+                    .toList(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 6.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.bgCanvas,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.borderGray),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        langChipLabel,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 16,
+                        color: AppColors.textSecondary,
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              child: const Icon(
-                Icons.arrow_upward_rounded,
-                size: 20,
-                color: Colors.white,
+              const Spacer(),
+              InkWell(
+                onTap: isSending ? null : onSend,
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: isSending ? AppColors.textDisabled : AppColors.seedGreen,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.arrow_upward_rounded,
+                    size: 19,
+                    color: Colors.white,
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
+      ],
+    );
+
+    if (!decorated) return content;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.bgSubtle,
+          borderRadius: BorderRadius.circular(capsuleRadius),
+          border: Border.all(color: AppColors.borderStrong),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.07),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: content,
       ),
     );
   }
