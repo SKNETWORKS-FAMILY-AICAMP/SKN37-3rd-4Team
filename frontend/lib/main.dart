@@ -659,12 +659,20 @@ class _MainShellPageState extends State<MainShellPage>
         : barHeight;
     final showMorphLayer = _morphActive || inChat || !keyboardOpen;
 
-    return Stack(
-      children: [
+    final isHome = _viewIndex == _viewHome;
+    return PopScope(
+      canPop: isHome,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !isHome) {
+          _navigateToView(_viewHome);
+        }
+      },
+      child: Stack(
+        children: [
         Scaffold(
       backgroundColor: AppColors.bgCanvas,
       appBar: AppBar(
-        titleSpacing: 16,
+        titleSpacing: 14,
         backgroundColor: AppColors.bgCanvas,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -672,17 +680,89 @@ class _MainShellPageState extends State<MainShellPage>
           preferredSize: Size.fromHeight(1),
           child: Divider(height: 1, thickness: 1, color: AppColors.borderGray),
         ),
-        title: GestureDetector(
-          onTap: _onLogoTapped,
-          child: const Text(
-            '♻ Re:Cycle All',
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 18,
-              color: AppColors.textPrimary,
-              letterSpacing: -0.4,
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GestureDetector(
+              onTap: _onLogoTapped,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.asset(
+                      'assets/images/app_icon.png',
+                      width: 28,
+                      height: 28,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        width: 28,
+                        height: 28,
+                        color: AppColors.seedGreen,
+                        child: const Icon(
+                          Icons.recycling_rounded,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (isHome) ...[
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Re:Cycle All',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 17.5,
+                        color: AppColors.textPrimary,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ),
+            if (!isHome) ...[
+              const SizedBox(width: 8),
+              Tooltip(
+                message: '홈으로 돌아가기',
+                child: InkWell(
+                  onTap: () => _navigateToView(_viewHome),
+                  borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: AppColors.primaryBorder),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.home_rounded,
+                          size: 15,
+                          color: AppColors.seedGreen,
+                        ),
+                        SizedBox(width: 4),
+                        Text(
+                          '홈',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.deepForest,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
         actions: [
           Padding(
@@ -1203,7 +1283,8 @@ class _MainShellPageState extends State<MainShellPage>
               },
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 }

@@ -84,18 +84,10 @@ class HomeDashboardPage extends StatelessWidget {
         if (switchingSpace)
           const SkeletonCard(height: 152)
         else
-          Container(
-            decoration: BoxDecoration(
-              color: AppColors.bgCanvas,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.borderGray),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: HomeScheduleCard(
-              apiClient: apiClient,
-              region: region,
-              onTapSetRegion: onTapSetRegion,
-            ),
+          HomeScheduleCard(
+            apiClient: apiClient,
+            region: region,
+            onTapSetRegion: onTapSetRegion,
           ),
         const SizedBox(height: 12),
         if (loadingTip && currentTip == null)
