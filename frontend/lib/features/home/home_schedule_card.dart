@@ -74,11 +74,10 @@ class _HomeScheduleCardState extends State<HomeScheduleCard> {
   Widget build(BuildContext context) {
     if (widget.region.district.isEmpty) {
       return Container(
-        margin: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
           color: AppColors.primarySoft,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.primaryBorder),
         ),
         child: Row(
@@ -130,9 +129,14 @@ class _HomeScheduleCardState extends State<HomeScheduleCard> {
     }
 
     if (_loading) {
-      return const Padding(
-        padding: EdgeInsets.fromLTRB(16, 10, 16, 6),
-        child: ClipRRect(
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.bgSubtle,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.borderGray),
+        ),
+        child: const ClipRRect(
           borderRadius: BorderRadius.all(Radius.circular(4)),
           child: LinearProgressIndicator(
             color: AppColors.seedGreen,
@@ -144,11 +148,10 @@ class _HomeScheduleCardState extends State<HomeScheduleCard> {
 
     if (_error != null) {
       return Container(
-        margin: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
           color: AppColors.dangerBg,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.sirenBorder),
         ),
         child: Text(
@@ -173,17 +176,16 @@ class _HomeScheduleCardState extends State<HomeScheduleCard> {
 
     if (!_expanded) {
       return Container(
-        margin: const EdgeInsets.fromLTRB(16, 10, 16, 4),
         decoration: BoxDecoration(
           color: AppColors.bgSubtle,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.borderGray),
         ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           onTap: () => setState(() => _expanded = true),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            padding: const EdgeInsets.all(15),
             child: Row(
               children: [
                 Container(
@@ -250,8 +252,7 @@ class _HomeScheduleCardState extends State<HomeScheduleCard> {
     }
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: AppColors.bgSubtle,
         borderRadius: BorderRadius.circular(16),

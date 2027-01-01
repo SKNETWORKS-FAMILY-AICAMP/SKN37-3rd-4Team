@@ -179,7 +179,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('♻ Re:Cycle All'), findsOneWidget);
+    expect(find.text('Re:Cycle All'), findsOneWidget);
     expect(find.text('지역 설정'), findsWidgets);
     expect(find.text('영수증은 일반쓰레기예요'), findsOneWidget);
     expect(find.text('상세검색'), findsOneWidget);
@@ -193,6 +193,7 @@ void main() {
     expect(find.text('품목 검색'), findsOneWidget);
     expect(find.text('재활용 품목'), findsOneWidget);
     expect(find.text('Q&A'), findsOneWidget);
+    expect(find.byTooltip('홈으로 돌아가기'), findsOneWidget);
 
     await tester.tap(find.text('주변수거함'));
     await tester.pumpAndSettle();
@@ -213,6 +214,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('분리배출 AI 상담'), findsOneWidget);
     expect(find.byTooltip('분리배출 AI 대화 시작'), findsNothing);
+
+    // 상단 홈 버튼으로 홈 대시보드 복귀 확인
+    await tester.tap(find.byTooltip('홈으로 돌아가기'));
+    await tester.pumpAndSettle();
+    expect(find.text('Re:Cycle All'), findsOneWidget);
   });
 
   testWidgets('RecycleAllAdminApp renders 4 admin management tabs', (tester) async {
